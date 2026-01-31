@@ -8,17 +8,19 @@ datamodule:
   train_fasta: data/clustered-datasets/train_excl_holdouts66.fasta
   val_fasta: data/clustered-datasets/val.fasta
   test_fasta: data/clustered-datasets/test/s30.fasta
-  embedding_file: data/cath-c123-S100.pt
+  embedding_dir: data/cath-domain-seqs-S100-prostt5
   batch_size: 1024
   num_workers: 4
 
 model:
   _target_: contrasted.model.ContrastiveModel
+  input_dim: 1024
   hidden_dim: 512
   output_dim: 128
+  dropout: 0.1
   loss_type: proxy_anchor
   loss_params:
-    margin: 0.1
+    margin: 0.3
     alpha: 32
   learning_rate: 1e-3
   weight_decay: 1e-4
@@ -48,7 +50,9 @@ callbacks:
     dirpath: ${hydra:run.dir}/checkpoints
   - _target_: lightning.pytorch.callbacks.EarlyStopping
     monitor: val/loss
-    patience: 15
+    mode: min
+    patience: 20
+    min_delta: 0.001
   - _target_: lightning.pytorch.callbacks.LearningRateMonitor
   - _target_: contrasted.callbacks.KNNEvaluationCallback
 
