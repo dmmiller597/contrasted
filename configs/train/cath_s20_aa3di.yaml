@@ -15,13 +15,15 @@ datamodule:
   train_fasta: data/cath_s20_split/train.fasta
   val_fasta: data/cath_s20_split/val.fasta
   test_fasta: data/cath_s20_split/test.fasta
+  knn_index_fasta: data/cath_s20_split/train.fasta
   embedding_dir: data/embeddings/cath-s100-aa3di-concat
   batch_size: 1024
   num_workers: 4
   balanced_sampler: true
   m_per_class: 2
   batches_per_epoch: 112
-  strict_split_checks: false
+  strict_split_checks: true
+  split_expectations: s20
 
 model:
   learning_rate: 0.012
@@ -53,7 +55,7 @@ callbacks:
     monitor: val/knn_accuracy
     mode: max
     save_top_k: 1
-    filename: "best-{epoch}-{val/knn_accuracy:.4f}"
+    filename: "best-{epoch}"
     dirpath: ${hydra:run.dir}/checkpoints
   - _target_: lightning.pytorch.callbacks.EarlyStopping
     monitor: val/knn_accuracy
