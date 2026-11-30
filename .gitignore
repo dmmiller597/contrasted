@@ -1,7 +1,6 @@
-# External tools and projects
+# External tools and local binaries
 tools/
 !tools/README.md
-
 benchmarks/
 
 # Python
@@ -14,32 +13,42 @@ dist/
 build/
 *.egg-info/
 
-# Environments
+# Environments & secrets
 .venv/
 .env
 
-# Tools
+# Tool caches
+.cache/
 .ruff_cache/
 .ty_cache/
 .pytest_cache/
 .mypy_cache/
+.uv-cache/
 
-# IDE
+# IDE & local agent config
 .idea/
 .vscode/
 *.swp
 .cursor/
+.claude/
 
-# Project specific
+# Data, model weights, outputs & legacy local directories (distributed via Zenodo)
+checkpoints/
 data/
 outputs/
 wandb/
+_archive/
+analysis/
+_contrasted-manuscript/
+tasks/
+atlas/
+scripts/
+
+# Local lab notes
+CLAUDE.md
+novel-sfs.md
+INFRASTRUCTURE.md
 
 # OS
 .DS_Store
 Thumbs.db
-#other
-archive/
-tasks/
-atlas/
-scripts/

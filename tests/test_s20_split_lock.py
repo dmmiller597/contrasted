@@ -17,7 +17,9 @@ from contrasted.datamodule import S20_SPLIT_EXPECTATIONS, SPLIT_EXPECTATIONS
 
 LOCK_PATH = Path("data/cath_s20_split/LOCK.json")
 SPLIT_DIR = Path("data/cath_s20_split")
-SF_MAP_PATH = Path("data/cath-domain-sf-list-c123.txt")
+# Paper S20 split was frozen against CATH v4.4. v4.5 labels live in
+# data/cath-domain-sf-list-c123.txt after curator merge/assignment updates.
+SF_MAP_PATH = Path("data/cath-domain-sf-list-c123-v4_4.txt")
 
 
 def _load_ids(path: Path) -> list[str]:
@@ -219,10 +221,10 @@ def test_live_tree_has_no_retired_s20_aliases() -> None:
         Path("tests"),
         Path("configs"),
         Path("README.md"),
-        Path("analysis"),
+        Path("REPRODUCIBILITY.md"),
         Path("data/cath_s20_split"),
-        Path("_contrasted-manuscript/contrasted-article.tex"),
-        Path("_contrasted-manuscript/contrasted-supplementary.tex"),
+        Path("_contrasted-manuscript/natcomms/contrasted-article.tex"),
+        Path("_contrasted-manuscript/natcomms/contrasted-supplementary.tex"),
         Path("_contrasted-manuscript/resources/generated"),
     )
     hits: list[str] = []

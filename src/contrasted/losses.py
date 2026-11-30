@@ -1,4 +1,8 @@
-"""Center contrastive loss (CCL) used to train the projection head."""
+"""Center contrastive loss (CCL) used to train the projection head.
+
+Batch-hard triplet, supervised contrastive and Proxy-Anchor losses are kept
+for the matched objective comparison; production heads use CCL only.
+"""
 
 from __future__ import annotations
 
@@ -165,4 +169,149 @@ class CenterContrastiveLoss(nn.Module):
             f"embedding_dim={self.embedding_dim}, margin={self.margin}, "
             f"scale={self.scale}, lambda_={self.lambda_}, "
             f"label_smoothing={self.label_smoothing})"
+        )
+
+
+# Large negative fill for masked log-sum-exp; finite so empty rows keep
+# well-defined (zero) gradients instead of NaN.
+_MASK_FILL = -1.0e4
+
+
+def _same_label_masks(labels: Tensor) -> tuple[Tensor, Tensor]:
+    """Positive (same label, not self) and negative masks for a batch."""
+    labels = labels.view(-1, 1)
+    same = labels == labels.T
+    eye = torch.eye(labels.shape[0], dtype=torch.bool, device=labels.device)
+    return same & ~eye, ~same
+
+
+class BatchHardTripletLoss(nn.Module):
+    """Batch-hard triplet loss on cosine distance (Hermans et al., 2017).
+
+    Each anchor uses its farthest same-label and nearest other-label domain in
+    the batch. Anchors without a same-label partner in the batch contribute
+    nothing, which is the limitation the CCL comparison measures.
+    """
+
+    def __init__(self, margin: float = 0.3):
+        super().__init__()
+        if margin < 0:
+            raise ValueError("margin must be non-negative.")
+        self.margin = margin
+
+    def forward(self, embeddings: Tensor, labels: Tensor) -> ObjectiveOutput:
+        embeddings = embeddings.float()
+        distance = 1.0 - embeddings @ embeddings.T
+        positive, negative = _same_label_masks(labels.to(embeddings.device))
+        valid = positive.any(dim=1) & negative.any(dim=1)
+
+        hardest_positive = distance.masked_fill(~positive, -1.0).amax(dim=1)
+        hardest_negative = distance.masked_fill(~negative, 3.0).amin(dim=1)
+        per_anchor = F.relu(hardest_positive - hardest_negative + self.margin)
+        if valid.any():
+            loss = per_anchor[valid].mean()
+        else:
+            loss = embeddings.sum() * 0.0
+        return ObjectiveOutput(
+            loss=loss,
+            diagnostics={"valid_anchor_fraction": valid.float().mean()},
+        )
+
+    def __repr__(self) -> str:
+        return f"BatchHardTripletLoss(margin={self.margin})"
+
+
+class SupConLoss(nn.Module):
+    """Supervised contrastive loss (Khosla et al., NeurIPS 2020).
+
+    Anchors without a same-label partner in the batch are excluded.
+    """
+
+    def __init__(self, temperature: float = 0.1):
+        super().__init__()
+        if temperature <= 0:
+            raise ValueError("temperature must be positive.")
+        self.temperature = temperature
+
+    def forward(self, embeddings: Tensor, labels: Tensor) -> ObjectiveOutput:
+        embeddings = embeddings.float()
+        logits = embeddings @ embeddings.T / self.temperature
+        positive, _ = _same_label_masks(labels.to(embeddings.device))
+        eye = torch.eye(logits.shape[0], dtype=torch.bool, device=logits.device)
+        log_prob = logits - torch.logsumexp(
+            logits.masked_fill(eye, _MASK_FILL), dim=1, keepdim=True
+        )
+        n_positive = positive.sum(dim=1)
+        valid = n_positive > 0
+        if valid.any():
+            mean_log_prob = (log_prob * positive).sum(dim=1)[valid] / n_positive[valid]
+            loss = -mean_log_prob.mean()
+        else:
+            loss = embeddings.sum() * 0.0
+        return ObjectiveOutput(
+            loss=loss,
+            diagnostics={"valid_anchor_fraction": valid.float().mean()},
+        )
+
+    def __repr__(self) -> str:
+        return f"SupConLoss(temperature={self.temperature})"
+
+
+class ProxyAnchorLoss(nn.Module):
+    """Proxy-Anchor loss (Kim et al., CVPR 2020) with a normalized proxy bank.
+
+    Uses masked log-sum-exp, so ``log(1 + sum exp(.))`` is evaluated stably as
+    ``softplus(logsumexp(.))``.
+    """
+
+    def __init__(
+        self,
+        num_classes: int,
+        embedding_dim: int,
+        margin: float = 0.1,
+        alpha: float = 32.0,
+    ):
+        super().__init__()
+        _validate_proxy_hparams(
+            num_classes=num_classes,
+            embedding_dim=embedding_dim,
+            margin=margin,
+            scale=alpha,
+            label_smoothing=0.0,
+        )
+        self.num_classes = num_classes
+        self.embedding_dim = embedding_dim
+        self.margin = margin
+        self.alpha = alpha
+        self.proxies = _init_unit_proxies(num_classes, embedding_dim)
+
+    def forward(self, embeddings: Tensor, labels: Tensor) -> ObjectiveOutput:
+        embeddings = embeddings.float()
+        labels = labels.to(device=embeddings.device, dtype=torch.long)
+        cosine = embeddings @ F.normalize(self.proxies, p=2, dim=1).T
+        is_positive = F.one_hot(labels, num_classes=self.num_classes).bool()
+
+        positive_lse = torch.logsumexp(
+            (-self.alpha * (cosine - self.margin)).masked_fill(
+                ~is_positive, _MASK_FILL
+            ),
+            dim=0,
+        )
+        negative_lse = torch.logsumexp(
+            (self.alpha * (cosine + self.margin)).masked_fill(is_positive, _MASK_FILL),
+            dim=0,
+        )
+        with_positive = is_positive.any(dim=0)
+        loss_positive = F.softplus(positive_lse[with_positive]).mean()
+        loss_negative = F.softplus(negative_lse).sum() / self.num_classes
+        return ObjectiveOutput(
+            loss=loss_positive + loss_negative,
+            components={"loss_pos": loss_positive, "loss_neg": loss_negative},
+        )
+
+    def __repr__(self) -> str:
+        return (
+            f"ProxyAnchorLoss(num_classes={self.num_classes}, "
+            f"embedding_dim={self.embedding_dim}, margin={self.margin}, "
+            f"alpha={self.alpha})"
         )

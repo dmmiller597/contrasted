@@ -1,0 +1,20 @@
+{
+  "checkpoint": "cath_s40_holdouts.ckpt",
+  "n_index": 109334,
+  "target_precision": 0.98,
+  "precision_bound": "point",
+  "val_calibrated_threshold": 0.10336,
+  "test": {
+    "n": 699,
+    "accepted": 424,
+    "coverage": 0.6066,
+    "precision": 0.9835,
+    "precision_ci95": [
+      0.9663,
+      0.9933
+    ],
+    "errors": 7,
+    "top1_accuracy": 0.8212
+  },
+  "note": "Threshold calibrated on validation, locked on test (no test tuning). precision_bound=point."
+}

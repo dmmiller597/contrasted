@@ -9,6 +9,7 @@ from omegaconf import DictConfig
 from configs import hydra_config_dir
 from contrasted.data import (
     load_domain_ids_from_fasta,
+    load_domain_lengths_from_fasta,
     resolve_store,
     validate_store_for_projection_head,
 )
@@ -110,7 +111,11 @@ def run(cfg: DictConfig) -> None:
 
     if cfg.get("dtype", "float32") == "float16":
         projected = projected.half()
-    index = VectorIndex(projected, ids=domain_ids, labels=labels)
+    fasta_lengths = load_domain_lengths_from_fasta(input_path)
+    lengths: list[int] | None = [fasta_lengths.get(d, 0) for d in domain_ids]
+    if not any(lengths):
+        lengths = None
+    index = VectorIndex(projected, ids=domain_ids, labels=labels, lengths=lengths)
     index.save(Path(cfg.index_path))
 
 

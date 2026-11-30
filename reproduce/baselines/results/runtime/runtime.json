@@ -1,0 +1,24 @@
+{
+  "hardware": "arm / Darwin 25.5.0",
+  "device": "mps",
+  "n_reference_domains": 123251,
+  "projection": {
+    "seconds": 0.237,
+    "domains_per_sec": 519163.7
+  },
+  "index": {
+    "faiss_build_sec": 0.0052,
+    "faiss_query_per_sec": 15964.3,
+    "bruteforce_query_per_sec": 6991.3,
+    "memory_mb_128d_fp16": 31.6,
+    "memory_mb_128d_fp32": 63.1
+  },
+  "discovery_scale_21M": {
+    "total_graph+leiden_sec": 9693.0,
+    "total_graph+leiden_hr": 2.69,
+    "largest_bucket_t_code": "1.20.5",
+    "largest_bucket_n": 2435933,
+    "largest_bucket_sec": 2918.0,
+    "n_buckets": 1154
+  }
+}

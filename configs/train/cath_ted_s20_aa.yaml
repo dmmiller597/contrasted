@@ -12,12 +12,13 @@ loss_name: cath_ted_aa_s20
 test_after_fit: true
 
 datamodule:
-  train_fasta: /SAN/orengolab/cath_plm/contrasted/data/ted_s40_lt20_vs_s20_valtest_v2/train_s20_plus_ted.fasta
+  # Override train_fasta and embedding_dir to point to your local CATH+TED stores.
+  train_fasta: data/cath_ted_s20/train_s20_plus_ted.fasta
   val_fasta: data/cath_s20_split/val.fasta
   test_fasta: data/cath_s20_split/test.fasta
   # Train-time / test_after_fit Acc_H gallery (not the 11M CATH+TED train set).
   knn_index_fasta: data/cath_s20_split/train.fasta
-  embedding_dir: /SAN/orengolab/cath_plm/contrasted/embeddings/cath-ted-s20-remote-v2-aa
+  embedding_dir: data/embeddings/cath-ted-s20-aa
   batch_size: 1024
   num_workers: 4
   balanced_sampler: true
@@ -62,6 +63,6 @@ callbacks:
 
 hydra:
   run:
-    dir: /SAN/orengolab/cath_plm/contrasted/outputs/cath_s20_remote_v2/aa/seed_${seed}
+    dir: outputs/train/${loss_name}/seed_${seed}/${now:%Y-%m-%d_%H-%M-%S}
   job:
     chdir: false

@@ -1,15 +1,17 @@
 input: ???
-method: centroid
+method: knn
 k: 1
 id_to_annotation: null
 # Resolved against $CONTRASTED_DATA_DIR (default ~/.cache/contrasted).
 model_path: aa3di_s20_seed40_head.pt
 embedding_dir: null
-index: cath_s20_centroids.pt
+index: cath_s95_index.pt
 output_dir: outputs/annotations
 
-# Cutoff for the published S20 head. Override if you train your own.
-distance_cutoff: 0.24048042
+# Conformal risk-control cutoff (<=2.5% error) and CATH length-ratio filter
+# for the published S20 AA∥3Di head against CATH v4.4 S95 references.
+distance_cutoff: 0.25
+min_length_ratio: 0.60
 return_distance: true
 return_confidence: false
 return_true_annotation: false

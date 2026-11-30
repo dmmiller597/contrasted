@@ -12,10 +12,11 @@ from contrasted.data_home import DATA_HOME_ENV, get_data_home, locate, registry
 def test_registry_names_the_default_s20_head() -> None:
     reg = registry()
     assert reg["default_head"] == "aa3di_s20_seed40_head.pt"
-    assert reg["default_index"] == "cath_s20_centroids.pt"
+    assert reg["default_index"] == "cath_s95_index.pt"
     head = reg["files"][reg["default_head"]]
     assert head["sha256"]
-    assert head["distance_cutoff"] == 0.24048042
+    assert head["distance_cutoff"] == 0.25
+    assert head["min_length_ratio"] == 0.60
     assert head.get("canonical", True) is not False
 
 

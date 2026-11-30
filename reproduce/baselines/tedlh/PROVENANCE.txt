@@ -1,0 +1,59 @@
+TEDLH-lite HH-suite3 probe on ContrasTED Table 1 test sets
+===========================================================
+
+Date: 2026-08-10
+Host: robin (CPU; HH-suite AVX2 static binary)
+Repo: /SAN/orengolab/functional-families/contrasted
+
+NOT a fair train-gallery Table 1 baseline.
+TEDLH-lite HMMs are CATH-mapped TED profiles (one per CATH-PDB primary hub).
+method_kind = cath_mapped_ted_hmm_annotation
+fair_table1_train_gallery = false
+
+Software
+--------
+HH-suite3 v3.3.0 (hhsuite-3.3.0-AVX2-Linux.tar.gz)
+  path: .cache/tedlh/hhsuite/hhblits
+
+Database
+--------
+TEDLH-lite HH-suite pack (figshare 10.6084/m9.figshare.28531754.v4)
+  files: tedlh_lite_{a3m,hhm,cs219}.ff{index,data}
+  entries: 50,221
+  prefix: .cache/tedlh/dbs/tedlh-lite/tedlh_lite
+Cite: Alvarez-Carreño et al., Bioinformatics (2026) btag470
+
+Protocol
+--------
+Queries: data/cath_s{20,40}_split/test.fasta (712 / 769)
+Command: hhblits -i QUERY -d TEDLH_LITE -n 1 -cpu 1
+Decision: top hit by Probability; Prob < 50 → no_hit
+Label: CATH H parsed from hit name (e.g. 3.40.50.11210|...)
+Scoring: full-roster Acc_C/A/T/H (unanswered = wrong)
+Workers: 64 parallel jobs per split on robin
+
+Outputs (robin scratch)
+-----------------------
+.tsv:  outputs/classification_accuracy/table1_preds/{S20,S40}_tedlh_lite/tedlh_results.tsv
+.hhr:  outputs/classification_accuracy/tedlh_runs/{S20,S40}/hhr/
+metrics: outputs/classification_accuracy/tedlh_runs/{S20,S40}/metrics.json
+
+Results (Prob >= 50; full roster)
+---------------------------------
+S20 (n=712, answered 642):
+  Acc_C 84.8%  Acc_A 81.7%  Acc_T 79.5%  Acc_H 77.1% [73.9–80.2]
+
+S40 (n=769, answered 715):
+  Acc_C 87.6%  Acc_A 83.6%  Acc_T 80.4%  Acc_H 78.3% [75.4–81.3]
+
+Bootstrap: 2000 reps, seed 20260806 (same as reproduce/build_table1.py)
+
+Reproduce
+---------
+bash reproduce/tedlh/stage_on_cs.sh          # on cs
+bash reproduce/tedlh/run_parallel_robin.sh S20 64
+bash reproduce/tedlh/run_parallel_robin.sh S40 64
+.venv/bin/python reproduce/tedlh/parse_hhr.py --split S20
+.venv/bin/python reproduce/tedlh/parse_hhr.py --split S40
+.venv/bin/python reproduce/tedlh/evaluate.py --split S20
+.venv/bin/python reproduce/tedlh/evaluate.py --split S40

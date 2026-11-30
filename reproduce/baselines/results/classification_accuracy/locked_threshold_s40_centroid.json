@@ -1,0 +1,21 @@
+{
+  "checkpoint": "concat_s40_seed40.ckpt",
+  "metric": "centroid",
+  "n_index": 114350,
+  "target_precision": 0.98,
+  "precision_bound": "point",
+  "val_calibrated_threshold": 0.27198,
+  "test": {
+    "n": 769,
+    "accepted": 588,
+    "coverage": 0.7646,
+    "precision": 0.9915,
+    "precision_ci95": [
+      0.9803,
+      0.9972
+    ],
+    "errors": 5,
+    "top1_accuracy": 0.9298
+  },
+  "note": "Threshold calibrated on validation, locked on test (no test tuning). precision_bound=point."
+}

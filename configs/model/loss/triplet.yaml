@@ -1,0 +1,3 @@
+# Batch-hard triplet on cosine distance (objective comparison only).
+_target_: contrasted.losses.BatchHardTripletLoss
+margin: 0.3

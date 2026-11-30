@@ -1,0 +1,20 @@
+{
+  "checkpoint": "s20_seed40.ckpt",
+  "n_index": 110436,
+  "target_precision": 0.98,
+  "precision_bound": "point",
+  "val_calibrated_threshold": 0.17419,
+  "test": {
+    "n": 712,
+    "accepted": 414,
+    "coverage": 0.5815,
+    "precision": 0.9831,
+    "precision_ci95": [
+      0.9655,
+      0.9932
+    ],
+    "errors": 7,
+    "top1_accuracy": 0.8694
+  },
+  "note": "Threshold calibrated on validation, locked on test (no test tuning). precision_bound=point."
+}

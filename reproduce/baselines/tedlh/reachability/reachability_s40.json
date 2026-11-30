@@ -1,0 +1,8 @@
+{
+  "split": "S40",
+  "n_test": 769,
+  "n_reachable": 667,
+  "frac_reachable": 0.8673602080624188,
+  "gallery_superfamilies": 4353,
+  "train_superfamilies": 5324
+}
