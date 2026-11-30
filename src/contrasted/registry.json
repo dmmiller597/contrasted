@@ -17,9 +17,9 @@
     "cath_s95_index.pt": {
       "role": "reference_index",
       "split": "CATH v4.4 S95 (classes 1-3, 71,806 domains)",
-      "sha256": null,
+      "sha256": "6a56e14a5a72682d28093726a6adb87779dc608ea6c26aa87f3702c644b7be90",
       "canonical": true,
-      "note": "Projected CATH S95 reference embeddings, labels, and domain lengths."
+      "note": "Projected CATH S95 reference embeddings (fp16), labels, and domain lengths."
     },
     "cath_s20_centroids.pt": {
       "role": "centroid_index",

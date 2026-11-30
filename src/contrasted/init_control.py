@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 
 import torch
@@ -22,7 +22,7 @@ def component_seeds(seed: int) -> dict[str, int]:
 
 
 @contextmanager
-def seeded_rng(seed: int) -> Iterator[None]:
+def seeded_rng(seed: int) -> Generator[None, None, None]:
     """Temporarily fork RNGs and seed them for one component."""
     with torch.random.fork_rng(devices=[]):
         torch.manual_seed(seed)
