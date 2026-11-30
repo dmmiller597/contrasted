@@ -1,0 +1,16 @@
+{
+  "target_precision": 0.98,
+  "val_calibrated_threshold": 0.11347,
+  "test": {
+    "n": 699,
+    "accepted": 449,
+    "coverage": 0.6423,
+    "precision": 0.9822,
+    "precision_ci95": [
+      0.9652,
+      0.9923
+    ],
+    "errors": 8
+  },
+  "note": "Threshold calibrated on validation, locked on test (no test tuning)."
+}

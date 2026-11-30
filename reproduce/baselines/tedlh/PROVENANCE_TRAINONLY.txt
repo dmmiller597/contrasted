@@ -1,0 +1,94 @@
+TEDLH train-only HH-suite3 baseline on ContrasTED Table 1 test sets
+====================================================================
+
+Date: 2026-08-10
+Host: robin (CPU; HH-suite AVX2 static binary)
+Repo: /SAN/orengolab/functional-families/contrasted
+
+THIS is the variant reported in main-text Table 1.
+The -full and -lite runs (PROVENANCE.txt, PROVENANCE_FULL.txt) are NOT
+comparable to Table 1 and are reported only in Supplementary Table S10.
+
+Why a filtered gallery
+----------------------
+TEDLH profiles are keyed <CATH_SEED_DOMAIN>_<TED_ID>, so gallery membership is
+directly auditable. The published library contains, as profile seeds:
+  S20: 461/712 (64.7%) of test domains,  46,441/110,436 (42.1%) of train domains
+  S40: 523/769 (68.0%) of test domains,  47,840/114,350 (41.8%) of train domains
+Searching it unrestricted violates Table 1's "lookup = CATH train only"
+contract. Measured effect on the unrestricted run: the winning hit was the
+query's OWN profile for 40.9% (S20) / 43.0% (S40) of queries, all trivially
+correct.
+
+Gallery construction
+--------------------
+reproduce/tedlh/build_trainonly_gallery.py subsets the ffindex of all three
+index kinds (hhm, a3m, cs219 -- cs219 drives the prefilter, so filtering only
+hhm would leave the full gallery searchable) to profiles whose seed domain is
+in that split's train_ids.txt. The .ffdata blobs are symlinked, not copied.
+
+  S20: 883,194 / 934,186 profiles kept (94.5%)   ~79 MB of index
+  S40: 895,729 / 934,186 profiles kept (95.9%)   ~80 MB of index
+  path: .cache/tedlh/dbs/tedlh-trainonly-{s20,s40}/tedlh_class{1,2,3}/
+
+No test domain, validation domain, or identity-filtered domain is retrievable.
+
+Software
+--------
+HH-suite3 v3.3.0 (same binary as the lite/full runs)
+  path: .cache/tedlh/hhsuite/hhblits
+
+Protocol
+--------
+Queries: data/cath_s{20,40}_split/test.fasta (712 / 769)
+Per query: hhblits -n 1 against class1, class2, class3 of the filtered gallery
+Decision: highest Probability across the three class hits; Prob < 50 -> no_hit
+Label: CATH H from hit name (N.N.N.N|...)
+Scoring: full-roster Acc_C/A/T/H (unanswered = wrong)
+Workers: 32 parallel queries; S20 then S40 sequential (~10 min per split)
+
+Results (Prob >= 50; full roster; 2000 bootstrap reps, seed 20260806)
+---------------------------------------------------------------------
+S20 (n=712): answered 711  C 84.6  A 78.1  T 73.2  H 70.6 [67.3-73.9]
+S40 (n=769): answered 768  C 87.9  A 81.4  T 76.3  H 74.6 [71.5-77.5]
+
+Matched-subset comparison (Supplementary Table S10)
+---------------------------------------------------
+TEDLH spans 4,272 (S20) / 4,353 (S40) of the 5,223 / 5,324 training
+superfamilies, so the correct answer is unreachable for 12.5% / 13.3% of
+queries at any search sensitivity. Restricting every method to the reachable
+subset (n=623 / 667) removes that handicap without reintroducing leakage:
+
+  TEDLH train-only        80.7 / 86.1
+  Foldseek                 85.7 / 86.7
+  ContrasTED-AA||3Di 1-NN  94.5 / 94.9
+
+Known residual asymmetries (reported, not corrected)
+----------------------------------------------------
+1. Profiles carry TED (AFDB) members that were never identity-filtered against
+   the test sets. This is gallery-level fairness, not leakage-free.
+2. Profile HMMs carry MSA depth that the single-sequence retrieval rows do not.
+   That is the method's design, not a defect, but it is not information parity.
+
+Outputs (robin scratch)
+-----------------------
+.hhr:    outputs/classification_accuracy/tedlh_runs/{S20,S40}_trainonly/hhr/{id}.c{1,2,3}.hhr
+.tsv:    outputs/classification_accuracy/table1_preds/{S20,S40}_tedlh_trainonly/tedlh_results.tsv
+metrics: outputs/classification_accuracy/tedlh_runs/{S20,S40}_trainonly/metrics.json
+reach:   reproduce/tedlh/reachability/reachable_{s20,s40}.txt
+
+Reproduce
+---------
+bash reproduce/tedlh/stage_on_cs.sh                    # HH-suite (if needed)
+bash reproduce/tedlh/stage_full_on_cs.sh               # class1/2/3, on cs
+.venv/bin/python reproduce/tedlh/build_trainonly_gallery.py --split S20
+.venv/bin/python reproduce/tedlh/build_trainonly_gallery.py --split S40
+RUN_TAG=trainonly FULL_DIR=$PWD/.cache/tedlh/dbs/tedlh-trainonly-s20 \
+  bash reproduce/tedlh/run_parallel_full_robin.sh S20 32
+RUN_TAG=trainonly FULL_DIR=$PWD/.cache/tedlh/dbs/tedlh-trainonly-s40 \
+  bash reproduce/tedlh/run_parallel_full_robin.sh S40 32
+.venv/bin/python reproduce/tedlh/parse_hhr.py --split S20 --variant trainonly
+.venv/bin/python reproduce/tedlh/evaluate.py --split S20 --variant trainonly
+.venv/bin/python reproduce/tedlh/gallery_reachability.py --split S20
+# (repeat for S40, then build the manuscript tables)
+python reproduce/build_tedlh_supplement.py

@@ -15,6 +15,7 @@ import json
 import logging
 import tempfile
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from statistics import mean, median
@@ -27,6 +28,7 @@ from omegaconf import DictConfig
 from configs import hydra_config_dir
 from contrasted.data import (
     load_domain_ids_from_fasta,
+    load_domain_lengths_from_fasta,
     resolve_fasta_paths,
     resolve_store,
     validate_store_for_projection_head,
@@ -140,12 +142,15 @@ def knn_vote(
     id_to_annotation: dict[str, int],
     idx_to_annotation: dict[int, str],
     search_chunk_size: int = 4096,
+    min_length_ratio: float | None = None,
+    query_lengths: Sequence[int] | None = None,
 ) -> list[Prediction]:
     """Search the index and aggregate k-NN votes into ``Prediction``s.
 
     Missing queries are returned with ``predicted_annotation = 'missing_embedding'``;
-    queries whose nearest neighbour exceeds ``distance_cutoff`` are returned as
-    ``'unknown'`` with confidence ``0.0``.
+    queries whose nearest neighbour exceeds ``distance_cutoff`` (or fails
+    ``min_length_ratio`` when both query and index lengths are available) are
+    returned as ``'unknown'`` with confidence ``0.0``.
     """
     predictions: list[Prediction] = [
         Prediction(query_id=qid, predicted_annotation=MISSING_EMBEDDING)
@@ -173,6 +178,25 @@ def knn_vote(
     # neighbour already exceeds the cutoff has every entry masked to -1, so it
     # votes to UNKNOWN with confidence 0.0 through the general path below.
     ann_idx = np.where(distances > distance_cutoff, -1, ann_idx)
+
+    # Optional shorter-to-longer domain length ratio filter (paper default 0.60).
+    if (
+        min_length_ratio is not None
+        and min_length_ratio > 0.0
+        and query_lengths is not None
+        and index.lengths is not None
+    ):
+        q_lens = np.asarray(query_lengths, dtype=np.float64)[:, None]
+        ref_lens_arr = np.asarray(index.lengths, dtype=np.float64)
+        r_lens = np.where(
+            neighbor_rows_np >= 0,
+            ref_lens_arr[neighbor_rows_np.clip(min=0)],
+            0.0,
+        )
+        both_pos = (q_lens > 0.0) & (r_lens > 0.0)
+        denom = np.maximum(np.maximum(q_lens, r_lens), 1.0)
+        ratios = np.where(both_pos, np.minimum(q_lens, r_lens) / denom, 1.0)
+        ann_idx = np.where(both_pos & (ratios < min_length_ratio), -1, ann_idx)
 
     for j, query_id in enumerate(found_ids):
         winner, count = _vote(ann_idx[j])
@@ -566,6 +590,17 @@ def run(cfg: DictConfig) -> None:
     batch_size = int(cfg.get("batch_size", 2048))
     search_chunk_size = int(cfg.get("search_chunk_size", 4096))
     distance_cutoff = float(cfg.distance_cutoff)
+    raw_min_length_ratio = cfg.get("min_length_ratio", 0.0)
+    min_length_ratio = (
+        float(raw_min_length_ratio) if raw_min_length_ratio is not None else 0.0
+    )
+    if min_length_ratio > 0.0 and index.lengths is None:
+        logger.warning(
+            "min_length_ratio=%.2f requested, but index %s has no stored domain "
+            "lengths; skipping length-ratio filter.",
+            min_length_ratio,
+            index_path,
+        )
 
     # Loop-invariant: truth annotations are only attached/written when both
     # requested and a label file was supplied.
@@ -578,11 +613,19 @@ def run(cfg: DictConfig) -> None:
     for input_name, fasta_path in input_paths.items():
         logger.info(f"Processing: {input_name} ({fasta_path})")
         domain_ids = load_domain_ids_from_fasta(fasta_path)
+        fasta_lengths = (
+            load_domain_lengths_from_fasta(fasta_path)
+            if min_length_ratio > 0.0 and index.lengths is not None
+            else {}
+        )
         logger.info(f"Processing {len(domain_ids)} query sequences")
 
         start = time.time()
 
         found_indices, found_ids, missing_ids = store.resolve(domain_ids)
+        query_lengths = (
+            [fasta_lengths.get(qid, 0) for qid in found_ids] if fasta_lengths else None
+        )
         vectors = project(
             head,
             store.embeddings,
@@ -601,6 +644,8 @@ def run(cfg: DictConfig) -> None:
             id_to_annotation=id_to_annotation,
             idx_to_annotation=idx_to_annotation,
             search_chunk_size=search_chunk_size,
+            min_length_ratio=min_length_ratio,
+            query_lengths=query_lengths,
         )
 
         if return_true_annotation:

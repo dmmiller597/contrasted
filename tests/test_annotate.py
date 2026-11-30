@@ -377,3 +377,39 @@ def test_partial_truth_excludes_queries_without_labels():
     assert by_id["unlabeled"].true_annotation is None
 
     assert compute_metrics(preds) == {"accuracy": 1.0}
+
+
+def test_knn_vote_applies_min_length_ratio():
+    embs = torch.tensor([[1.0, 0.0], [0.0, 1.0]])
+    index = VectorIndex(
+        embs, ids=["ref_a", "ref_b"], labels=["A", "B"], lengths=[100, 200]
+    )
+    queries = torch.tensor([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
+    preds = knn_vote(
+        queries,
+        ["q_pass", "q_short", "q_long"],
+        [],
+        index,
+        k=1,
+        distance_cutoff=0.25,
+        id_to_annotation={},
+        idx_to_annotation={},
+        min_length_ratio=0.60,
+        query_lengths=[80, 50, 400],
+    )
+    by_id = {p.query_id: p for p in preds}
+    # 80/100 = 0.80 >= 0.60 -> accepted
+    assert by_id["q_pass"].predicted_annotation == "A"
+    # 50/100 = 0.50 < 0.60 -> rejected
+    assert by_id["q_short"].predicted_annotation == UNKNOWN
+    # 200/400 = 0.50 < 0.60 -> rejected
+    assert by_id["q_long"].predicted_annotation == UNKNOWN
+
+
+def test_vector_index_lengths_roundtrip(tmp_path):
+    embs = torch.tensor([[1.0, 0.0], [0.0, 1.0]])
+    index = VectorIndex(embs, ids=["d1", "d2"], labels=["A", "B"], lengths=[120, 95])
+    path = tmp_path / "idx.pt"
+    index.save(path)
+    loaded = VectorIndex.load(path)
+    assert loaded.lengths == [120, 95]

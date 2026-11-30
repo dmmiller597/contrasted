@@ -91,6 +91,8 @@ exclude = [
     ".venv",
     "_archive",
     "analysis",
+    "browser",
+    "reproduce",
 ]
 
 [tool.ruff.lint]

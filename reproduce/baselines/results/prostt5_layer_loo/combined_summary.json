@@ -1,0 +1,62 @@
+{
+  "datasets": [
+    "S40",
+    "S20"
+  ],
+  "summaries": {
+    "S40": {
+      "n_domains": 30480,
+      "n_superfamilies": 2574,
+      "winners": {
+        "best_H_micro": {
+          "layer": 19,
+          "H_micro": 0.9259514435695538
+        },
+        "best_H_macro": {
+          "layer": 20,
+          "H_macro": 0.7960886365992726
+        },
+        "best_T_micro": {
+          "layer": 20,
+          "T_micro": 0.9463254593175853
+        },
+        "best_H_micro_sf_size_le5": {
+          "layer": 20,
+          "H_micro_sf_size_le5": 0.7612942612942613
+        },
+        "last_layer": {
+          "layer": 24,
+          "H_micro": 0.9210958005249343,
+          "H_macro": 0.7886024352097943
+        }
+      }
+    },
+    "S20": {
+      "n_domains": 11057,
+      "n_superfamilies": 1547,
+      "winners": {
+        "best_H_micro": {
+          "layer": 18,
+          "H_micro": 0.8732929366012481
+        },
+        "best_H_macro": {
+          "layer": 17,
+          "H_macro": 0.781064090242468
+        },
+        "best_T_micro": {
+          "layer": 18,
+          "T_micro": 0.9092882336981098
+        },
+        "best_H_micro_sf_size_le5": {
+          "layer": 17,
+          "H_micro_sf_size_le5": 0.7691082802547771
+        },
+        "last_layer": {
+          "layer": 24,
+          "H_micro": 0.8264447861083477,
+          "H_macro": 0.7122035897355763
+        }
+      }
+    }
+  }
+}

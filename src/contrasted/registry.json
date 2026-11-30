@@ -3,21 +3,30 @@
   "zenodo_record": null,
   "zenodo_url": null,
   "default_head": "aa3di_s20_seed40_head.pt",
-  "default_index": "cath_s20_centroids.pt",
+  "default_index": "cath_s95_index.pt",
   "files": {
     "aa3di_s20_seed40_head.pt": {
       "role": "projection_head",
       "split": "S20",
       "sha256": "d30189163f60744f28e56e495c77d6955c4ff84928e10a4ad2583a3f675e9eb3",
-      "distance_cutoff": 0.24048042,
+      "distance_cutoff": 0.25,
+      "min_length_ratio": 0.60,
       "canonical": true,
       "note": "Published S20 AA∥3Di projection head (seed 40)."
+    },
+    "cath_s95_index.pt": {
+      "role": "reference_index",
+      "split": "CATH v4.4 S95 (classes 1-3, 71,806 domains)",
+      "sha256": null,
+      "canonical": true,
+      "note": "Projected CATH S95 reference embeddings, labels, and domain lengths."
     },
     "cath_s20_centroids.pt": {
       "role": "centroid_index",
       "split": "S20",
       "sha256": "f7bb49ce60553ebd2b4a9f7d8baea79e84f19ca6b994cd699be92a2f85e79c49",
-      "canonical": true
+      "canonical": false,
+      "note": "Legacy centroid index (use method=centroid)."
     }
   }
 }

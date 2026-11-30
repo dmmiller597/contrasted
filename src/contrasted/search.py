@@ -30,12 +30,16 @@ class VectorIndex:
         embeddings: torch.Tensor,
         ids: list[str] | None = None,
         labels: Sequence[str | None] | None = None,
+        lengths: Sequence[int] | None = None,
         *,
         normalized: bool = False,
     ):
         self.embeddings = embeddings if normalized else _normalize(embeddings)
         self.ids = ids
         self.labels = labels
+        self.lengths: list[int] | None = (
+            [int(x) for x in lengths] if lengths is not None else None
+        )
 
     def __len__(self) -> int:
         return self.embeddings.shape[0]
@@ -97,25 +101,26 @@ class VectorIndex:
     def save(self, path: str | Path) -> None:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        torch.save(
-            {
-                "embeddings": self.embeddings.cpu(),
-                "ids": self.ids,
-                "labels": self.labels,
-            },
-            path,
-        )
+        payload: dict[str, object] = {
+            "embeddings": self.embeddings.cpu(),
+            "ids": self.ids,
+            "labels": self.labels,
+        }
+        if self.lengths is not None:
+            payload["lengths"] = self.lengths
+        torch.save(payload, path)
         logger.info(f"Saved index ({len(self)} vectors) to {path}")
 
     @classmethod
     def load(cls, path: str | Path, device: str | torch.device = "cpu") -> VectorIndex:
-        # Index files hold only a tensor + lists of str/None, which load under
+        # Index files hold only a tensor + lists of str/int/None, which load under
         # the safe weights_only=True path (no arbitrary-pickle execution).
         data = torch.load(path, map_location="cpu", weights_only=True)
         index = cls(
             data["embeddings"],
             ids=data.get("ids"),
             labels=data.get("labels"),
+            lengths=data.get("lengths"),
             normalized=True,
         )
         return index.to(device)

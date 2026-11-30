@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Browse CATH domains in the ContrasTED embedding space.">
+  <title>ContrasTED · Protein domain atlas</title>
+  <link rel="icon" type="image/png" href="/icon.png">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <span>ContrasTED</span>
+    </div>
+    <button class="quiet" id="about-open"><span class="info-icon" aria-hidden="true">i</span> Method &amp; coverage</button>
+  </header>
+
+  <main>
+    <section class="intro" aria-labelledby="title">
+      <div>
+        <p class="eyebrow">CATH v4.4 / S100</p>
+        <h1 id="title">Protein domain atlas</h1>
+        <p class="subtitle">Explore CATH domains in the ContrasTED embedding space.</p>
+      </div>
+      <dl class="stats">
+        <div><dt>Domains</dt><dd id="total">…</dd></div>
+        <div><dt>Superfamilies</dt><dd id="families">…</dd></div>
+        <div><dt>Embedding dimensions</dt><dd id="dims">…</dd></div>
+      </dl>
+    </section>
+
+    <div class="workspace">
+      <section class="map-card" aria-label="Domain map">
+        <div class="toolbar">
+          <div class="search">
+            <span class="search-icon" aria-hidden="true"></span>
+            <input id="search" aria-label="Search domains and CATH groups" type="search" role="combobox"
+              aria-autocomplete="list" aria-expanded="false" aria-controls="results"
+              placeholder="Domain ID or CATH group" autocomplete="off" spellcheck="false" disabled>
+            <kbd aria-hidden="true">/</kbd>
+            <div class="results" id="results" role="listbox" aria-label="Search results" hidden></div>
+          </div>
+          <button id="filter-button" class="toolbar-button" aria-controls="filters" aria-expanded="false" disabled>
+            <span class="filter-icon" aria-hidden="true"></span><span id="class-label">Classes</span>
+          </button>
+          <div class="filters" id="filters" hidden>
+            <strong>CATH classes</strong>
+            <label><input type="checkbox" value="1" checked><i class="dot alpha"></i>Mainly Alpha</label>
+            <label><input type="checkbox" value="2" checked><i class="dot beta"></i>Mainly Beta</label>
+            <label><input type="checkbox" value="3" checked><i class="dot mixed"></i>Alpha Beta</label>
+          </div>
+          <div class="modes" role="group" aria-label="Map layer">
+            <button data-mode="density" aria-pressed="true">Density</button>
+            <button data-mode="points" aria-pressed="false">Domains</button>
+          </div>
+        </div>
+        <div class="active-filter" id="active-filter" hidden>
+          <span id="filter-label"></span>
+          <button id="clear-filter" aria-label="Clear CATH group filter">×</button>
+        </div>
+        <div class="map-view" id="map-view">
+          <canvas id="map" tabindex="0" aria-label="ContrasTED UMAP. Use arrow keys to pan and plus or minus to zoom. Search to select a domain."></canvas>
+          <div class="map-loading" id="map-loading" role="status"><span></span>Loading the domain map</div>
+          <div class="map-label">2D UMAP</div>
+          <div class="zoom-controls" role="group" aria-label="Map navigation">
+            <button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+            <button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+            <button id="zoom-fit" aria-label="Fit visible domains" title="Fit visible domains"><span class="fit-icon" aria-hidden="true"></span></button>
+          </div>
+          <div id="tooltip" class="map-tooltip" hidden></div>
+          <div class="legend">
+            <div id="density-legend"><span>Local density</span><div class="ramp"></div><div class="ramp-labels"><span>Low</span><span>High</span></div></div>
+            <div id="points-legend" hidden>
+              <span><i class="dot alpha"></i>Mainly Alpha</span>
+              <span><i class="dot beta"></i>Mainly Beta</span>
+              <span><i class="dot mixed"></i>Alpha Beta</span>
+            </div>
+          </div>
+          <button id="overview-button" class="overview" aria-label="Overview map. Click to recenter." title="Click to recenter">
+            <canvas id="overview" aria-hidden="true"></canvas>
+          </button>
+        </div>
+        <footer class="map-footer">
+          <span id="visible-count" role="status">Loading domains</span>
+          <span class="gesture-hint">Drag to pan · Scroll to zoom · Click to inspect</span>
+          <span id="zoom-value">1.0×</span>
+        </footer>
+      </section>
+
+      <aside class="inspector" aria-labelledby="inspector-title">
+        <header class="inspector-header">
+          <h2 id="inspector-title">Domain inspector</h2>
+          <button id="center-domain" class="icon-button" aria-label="Locate selected domain" title="Locate selected domain" disabled><span class="target-icon" aria-hidden="true"></span></button>
+        </header>
+        <div class="inspection-content" id="inspection-content" hidden>
+          <div class="identity">
+            <div class="domain-row">
+              <h3 id="domain-id"></h3>
+              <a id="cath-link" target="_blank" rel="noopener noreferrer">CATH ↗</a>
+            </div>
+            <p id="domain-name"></p>
+          </div>
+          <div class="structure">
+            <canvas id="structure" aria-label="Rotatable C-alpha backbone trace" tabindex="0"></canvas>
+            <div class="structure-overlay" id="structure-message" role="status">Loading backbone</div>
+            <div class="structure-label">Cα backbone</div>
+            <button id="reset-structure" class="structure-reset" aria-label="Reset structure rotation" title="Reset rotation">↺</button>
+          </div>
+          <dl class="domain-data">
+            <div><dt>CATH code</dt><dd id="domain-code"></dd></div>
+            <div><dt>Length</dt><dd id="domain-length"></dd></div>
+          </dl>
+          <div class="neighbor-section">
+            <div class="neighbor-heading">
+              <h3>Nearest domains</h3>
+              <span title="Cosine similarity in 128 dimensions">Cosine</span>
+            </div>
+            <div class="neighbor-list" id="neighbors" aria-live="polite"></div>
+          </div>
+        </div>
+        <p id="inspection-empty" class="inspection-empty">Select a domain on the map or search by CATH ID.</p>
+      </aside>
+    </div>
+  </main>
+
+  <dialog id="about">
+    <form method="dialog"><button class="dialog-close" aria-label="Close">×</button></form>
+    <h2>Method &amp; coverage</h2>
+    <p id="coverage">Loading coverage…</p>
+    <p>The map uses a seeded UMAP fit on the production AA + 3Di ContrasTED vectors and their 30-neighbor cosine graph. UMAP distorts distances and density. The inspector ranks neighbors by exact cosine similarity across the original embedding bank.</p>
+    <p>Density is a multiresolution histogram of the plotted domains. Each coarser grid sums the finer bins. Colors use a shared logarithmic density scale, inspired by <a href="https://github.com/mireklzicar/synthonmap" target="_blank" rel="noopener noreferrer">SynthonMap</a>.</p>
+    <p>The inspector shows a rotatable Cα backbone when a matching local CATH structure is available.</p>
+  </dialog>
+</body>
+</html>

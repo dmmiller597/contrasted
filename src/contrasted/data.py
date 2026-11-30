@@ -61,6 +61,37 @@ def load_domain_ids_from_fasta(fasta_path: str | Path) -> list[str]:
     return domain_ids
 
 
+def load_domain_lengths_from_fasta(fasta_path: str | Path) -> dict[str, int]:
+    """Read a FASTA file and return ``{domain_id: residue_length}``.
+
+    Gaps (``-``) are excluded. Header-only records (no sequence lines) receive
+    length ``0`` rather than raising, so ID-only query FASTAs remain supported.
+    Duplicate IDs keep the first occurrence.
+    """
+    lengths: dict[str, int] = {}
+    current_id: str | None = None
+    with open(fasta_path) as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                try:
+                    did = parse_fasta_header(line)
+                except ValueError as e:
+                    logger.warning(f"Could not parse header: {line} - {e}")
+                    current_id = None
+                    continue
+                if did in lengths:
+                    current_id = None
+                else:
+                    lengths[did] = 0
+                    current_id = did
+            elif current_id is not None:
+                lengths[current_id] += len(line.replace("-", ""))
+    return lengths
+
+
 def read_fasta_sequences(fasta_path: str | Path) -> dict[str, str]:
     """Read a FASTA file into an ordered ``{domain_id: sequence}`` map.
 
