@@ -79,12 +79,12 @@ from browser import serve
 from contrasted import search
 from reproduce.baselines.runtime import benchmark_release
 from reproduce.figures import figure_1_overview
-from reproduce.tables import manuscript_macros
+from reproduce.tables import table_1_classification
 from reproduce.validation.conformal import calibrate_thresholds
 
 assert Path(search.__file__).is_relative_to(Path.cwd())
 assert figure_1_overview.STEM == "figure_1_overview_panels_cde"
-assert len(manuscript_macros.FILES) == 8
+assert callable(table_1_classification.main)
 assert callable(benchmark_release.verify)
 assert callable(calibrate_thresholds.main)
 assert serve.NAMES.is_file()
