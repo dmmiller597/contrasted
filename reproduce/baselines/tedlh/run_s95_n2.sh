@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Finish n=1 vs n=2 compare: time S20 val at n=1 (180 workers), then S95 LOO n=2.
 set -euo pipefail
+_env="$(dirname "${BASH_SOURCE[0]}")/../../env.sh"; [[ -f $_env ]] && . "$_env"  # .env locations
 
-HH="/SAN/orengolab/functional-families/contrasted/.cache/tedlh/hhsuite/hhblits"
-LABELS="/SAN/orengolab/cath_plm/contrasted/outputs/tedlh_gated/cath-domain-sf-list-c123-v4_4.txt"
-TRAINONLY="/SAN/orengolab/functional-families/contrasted/.cache/tedlh/dbs/tedlh-trainonly-s20-75b8843e-20260901"
-FULL="/SAN/orengolab/functional-families/contrasted/.cache/tedlh/dbs/tedlh-full"
-FF="/SAN/orengolab/functional-families/contrasted"
-OUT="/scratch0/dmiller/contrasted/outputs/tedlh_gated"
+HH="${CONTRASTED_SAN:?}/.cache/tedlh/hhsuite/hhblits"
+LABELS="${CONTRASTED_SAN_PLM:?}/outputs/tedlh_gated/cath-domain-sf-list-c123-v4_4.txt"
+TRAINONLY="${CONTRASTED_SAN:?}/.cache/tedlh/dbs/tedlh-trainonly-s20-75b8843e-20260901"
+FULL="${CONTRASTED_SAN:?}/.cache/tedlh/dbs/tedlh-full"
+FF="${CONTRASTED_SAN:?}"
+OUT="${CONTRASTED_SCRATCH:?}/outputs/tedlh_gated"
 N2="$OUT/n2"
 WORKERS="${WORKERS:-180}"
 export OMP_NUM_THREADS=1
@@ -67,17 +68,17 @@ search_split() {
 
 echo "==== S20 val n=1 wall at $WORKERS workers ====" | tee -a "$N2/wall.log"
 search_split s20_val \
-  /scratch0/dmiller/contrasted/outputs/classification_accuracy/tedlh_runs/S20_trainonly_75b8843e_val/queries \
+  ${CONTRASTED_SCRATCH:?}/outputs/classification_accuracy/tedlh_runs/S20_trainonly_75b8843e_val/queries \
   "$TRAINONLY" 1
 
 echo "==== S20 test n=1 wall at $WORKERS workers ====" | tee -a "$N2/wall.log"
 search_split s20_test \
-  /scratch0/dmiller/contrasted/outputs/classification_accuracy/tedlh_runs/S20_trainonly_75b8843e_test/queries \
+  ${CONTRASTED_SCRATCH:?}/outputs/classification_accuracy/tedlh_runs/S20_trainonly_75b8843e_test/queries \
   "$TRAINONLY" 1
 
 echo "==== S95 LOO n=2 ====" | tee -a "$N2/wall.log"
 search_split s95_loo \
-  /scratch0/dmiller/contrasted/outputs/cath_s95_loo_tedlh_full_selfexcl/queries \
+  ${CONTRASTED_SCRATCH:?}/outputs/cath_s95_loo_tedlh_full_selfexcl/queries \
   "$FULL" 2
 
 echo "[score s95_loo n=2] start $(date -Is)" | tee -a "$N2/wall.log"

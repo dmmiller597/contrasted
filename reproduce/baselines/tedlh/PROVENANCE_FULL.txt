@@ -3,7 +3,7 @@ TEDLH-full (class1+2+3) HH-suite3 probe on ContrasTED Table 1 test sets
 
 Date: 2026-08-10
 Host: robin (CPU; HH-suite AVX2 static binary)
-Repo: /SAN/orengolab/functional-families/contrasted
+Repo: $CONTRASTED_SAN
 
 SUPERSEDED for Table 1 -- see PROVENANCE_TRAINONLY.txt.
 Retained only as the Supplementary Table S11 leakage decomposition.

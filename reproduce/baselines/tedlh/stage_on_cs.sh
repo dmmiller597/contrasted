@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Download HH-suite3 + TEDLH-lite onto SAN cache. Run on cs (has internet).
-# /scratch0 is node-local and NOT shared with robin — do not stage there from cs.
+# Scratch is node-local and NOT shared with robin — do not stage there from cs.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

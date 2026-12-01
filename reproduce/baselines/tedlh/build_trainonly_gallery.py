@@ -14,6 +14,12 @@ gallery searchable.
 
 from __future__ import annotations
 
+import sys as _sys
+from pathlib import Path as _Path
+
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))  # repository root
+from reproduce.paths import SAN  # noqa: E402  (set in .env)
+
 import argparse
 from pathlib import Path
 
@@ -76,7 +82,7 @@ def main() -> int:
     p.add_argument(
         "--root",
         type=Path,
-        default=Path("/SAN/orengolab/functional-families/contrasted"),
+        default=Path(SAN),
     )
     p.add_argument("--full-dir", type=Path, default=None)
     p.add_argument("--out-dir", type=Path, default=None)

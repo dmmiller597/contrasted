@@ -10,7 +10,7 @@ from pathlib import Path
 
 import polars as pl
 
-from analysis.lib._utils import extract_domain_id_from_header, load_labels_dict
+from reproduce.baselines.classification_accuracy.shared import extract_domain_id_from_header, load_labels_dict
 
 
 def parse_fasta(fasta_path: Path, id_extractor: Callable[[str], str] | None = None) -> dict[str, str]:

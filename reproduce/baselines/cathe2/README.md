@@ -26,8 +26,8 @@ CATHe2 (2 blocks, hidden 2048); batch 4096; early-stop patience 30.
 ## Robin
 
 ```bash
-STORE=/scratch0/dmiller/contrasted/embeddings/cath-s100-aa3di-concat-s20s40
-OUT_ROOT=/scratch0/dmiller/contrasted/outputs/classification_accuracy
+STORE=$CONTRASTED_SCRATCH/embeddings/cath-s100-aa3di-concat-s20s40
+OUT_ROOT=$CONTRASTED_SCRATCH/outputs/classification_accuracy
 bash analysis/baselines/cathe2/run_one.sh S20 concat 0
 ```
 

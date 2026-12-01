@@ -11,12 +11,14 @@ from urllib.parse import unquote, urlsplit
 
 import numpy as np
 
-from build_map import CACHE, ROOT, cosine_index, load_projection
+if __package__:
+    from .build_map import CACHE, ROOT, cosine_index, load_projection
+else:
+    from build_map import CACHE, ROOT, cosine_index, load_projection
 
 STATIC = Path(__file__).with_name("static")
 DATA = ROOT / "data"
 ROSTER = DATA / "cath-domain-seqs-S100-v4_4.fasta"
-CLASS_ROSTER = DATA / "cath-domain-seqs-S100-c123.fasta"
 LABELS = DATA / "cath-domain-sf-list-c123-v4_4.txt"
 NAMES = ROOT / "reproduce/data/cath-names-v4_4_0.txt"
 PDB_DIR = DATA / "structure-data/cath_v4_4_0.dompdb_s100/pdb"
@@ -95,9 +97,12 @@ class Atlas:
         xy[:, 1] = 1 - xy[:, 1]
 
         roster = fasta_lengths(ROSTER)
-        classes = fasta_lengths(CLASS_ROSTER)
         labels = dict(line.split()[:2] for line in LABELS.read_text().splitlines()
                       if line.strip() and not line.startswith("#"))
+        classes = {domain: length for domain, length in roster.items() if domain in labels}
+        missing = set(ids).difference(classes)
+        if missing:
+            raise ValueError(f"Projected domains missing FASTA records or labels: {sorted(missing)[:5]}")
         names = {}
         if NAMES.is_file():
             for line in NAMES.read_text().splitlines():

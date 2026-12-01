@@ -63,4 +63,4 @@ for idx in $(find "$FULL_DIR" -name '*hhm.ffindex' | sort); do
 done
 
 echo "[stage-full] DONE"
-df -h /SAN/orengolab/functional-families | tail -1
+df -h "$ROOT" | tail -1

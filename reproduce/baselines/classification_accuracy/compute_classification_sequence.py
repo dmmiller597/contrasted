@@ -26,16 +26,16 @@ project_root = Path(__file__).resolve().parents[3]
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
-from analysis.lib._utils import (
+from reproduce.baselines.classification_accuracy.shared import (
     compute_classification_metrics,
     extract_domain_id_from_header,
     load_labels_dict,
 )
-from analysis.baselines.classification_accuracy._methods import (
+from reproduce.baselines.classification_accuracy._methods import (
     create_method_registry,
     run_embedding_method,
 )
-from analysis.baselines.classification_accuracy._methods.embedding_knn import strip_position_from_id
+from reproduce.baselines.classification_accuracy._methods.embedding_knn import strip_position_from_id
 
 logging.basicConfig(
     level=logging.INFO,

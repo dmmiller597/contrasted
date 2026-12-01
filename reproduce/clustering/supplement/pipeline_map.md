@@ -3,7 +3,7 @@
 Compiled 2026-11-23 from the code that actually ran (robin copies under `nsf_pipeline_2026-11-19/code/`, `bh_merge/code/`,
 `pool_graph_2026-11-18/`, `analysis/pipelines/`), the run logs and the output summaries. It is not compiled from the Methods.
 Each stage gives the tool and version, the exact parameters, the rule applied afterwards, and whether the Methods
-(`natcomms/contrasted-article.tex`) state it. Paths are relative to `/SAN/orengolab/cath_plm/contrasted/ted_v6/` unless shown in full.
+(`natcomms/contrasted-article.tex`) state it. Paths are relative to `$CONTRASTED_SAN_PLM/ted_v6/` unless shown in full.
 
 ---
 
@@ -49,7 +49,7 @@ Each stage gives the tool and version, the exact parameters, the rule applied af
 
 ### A. TED vs CATH S95 Foldseek search (used by HomCheck)
 - Run by a colleague, not by our code. Script: `afdb_domain_ext/results/launch_all_batches_fs*.sh` (four variants, identical flags).
-- Binary `/SAN/orengolab/af_esm/tools/foldseek/bin/foldseek` (version not readable by us).
+- Binary: the HomCheck authors' Foldseek build on the lab storage (version not readable by us).
 - Target `cath_S95_v4.4.0_class123_fs_db`; queries `ted_<i>_100` (structure DBs).
 - **`foldseek search --alignment-type 2 -s 10 -e 0.476641 -c 0.459063 --cov-mode 5 -a`**; `--max-seqs` not set (Foldseek default).
 - Output columns: query, target, fident, evalue, qlen, tlen, qtmscore, ttmscore, qcov, tcov.

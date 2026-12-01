@@ -8,9 +8,9 @@ build the fp16 ProstT5 stores. Head digest is checked only for projected.
 
 ::
 
-    .venv/bin/python analysis/pipelines/assemble_ted_v6_projected.py \\
-      --wave-dirs /scratch0/.../ted_v6/wave00 /scratch0/.../ted_v6/wave01 \\
-      --output-dir /scratch0/.../embeddings/ted_v6_projected_s40_seed40 \\
+    .venv/bin/python reproduce/pipelines/assemble_ted_v6_projected.py \\
+      --wave-dirs $CONTRASTED_SCRATCH/ted_v6/wave00 $CONTRASTED_SCRATCH/ted_v6/wave01 \\
+      --output-dir $CONTRASTED_SCRATCH/embeddings/ted_v6_projected_s40_seed40 \\
       --head _archive/2026-08-dualfilt-production/production/aa3di_s40_seed40_head.pt
 """
 

@@ -3,7 +3,7 @@ TEDLH train-only HH-suite3 baseline on ContrasTED Table 1 test sets
 
 Date: 2026-08-10
 Host: robin (CPU; HH-suite AVX2 static binary)
-Repo: /SAN/orengolab/functional-families/contrasted
+Repo: $CONTRASTED_SAN
 
 THIS is the variant reported in main-text Table 1.
 The -full and -lite runs (PROVENANCE.txt, PROVENANCE_FULL.txt) are NOT

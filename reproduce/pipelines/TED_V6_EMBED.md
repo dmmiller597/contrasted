@@ -6,7 +6,7 @@ through the production S40 seed-40 AA‖3Di head.
 **Checkpoint:** `_archive/2026-08-dualfilt-production/production/aa3di_s40_seed40_head.pt`  
 **SHA256:** `b4e5c2f7b01103a2510b9a12c3362eefc5458960454194f39a1b7ec3e98d7c46`
 
-Do **not** use stock `contrasted-embed` / `contrasted-build-concat-store` at this scale.
+Do **not** use stock `contrasted embed` / `contrasted concat` at this scale.
 
 ## Disk and memory
 
@@ -29,14 +29,14 @@ N = 296,093,143. Estimates from ted100 on-disk record size (~139 B) plus FASTA h
 | Volume | Free (2026-08-18) | Fits? |
 |--------|-------------------|--------|
 | `functional-families` SAN | **51 GB** / 1.0 T | no — FASTAs alone overflow |
-| robin `/scratch0` | **17 GB** / 340 G | no — even one wave is 123 GB |
-| **`/SAN/orengolab/cath_plm`** | **6.4 TB** / 30 T | **yes** — writable (`orengo`) |
+| robin node-local scratch | **17 GB** / 340 G | no — even one wave is 123 GB |
+| **`$CONTRASTED_SAN_PLM` (shared)** | **6.4 TB** / 30 T | **yes** — writable (`orengo`) |
 | bubba `/state/partition2` | **2.3 TB** / 28 T | yes for sort/join scratch only |
 | robin RAM | **1.0 TB** (~830 GB avail) | yes; do not slurp 296M id lists |
 | extract SGE | **32 GB** | ok (`sort -S 8G`, streaming join) |
 | L40S GPU | 46 GB; ProstT5 fp16 used ~28 GB | ok |
 
-**Root:** `/SAN/orengolab/cath_plm/contrasted/ted_v6/`
+**Root:** `$CONTRASTED_SAN_PLM/ted_v6/`
 
 ```
 keep/                    aa.fasta, 3di.fasta, covered_ids.txt
@@ -55,7 +55,7 @@ small volume.
 
 Peak on `cath_plm` during encode: **~1.21 TB** raw AA+3Di shards plus **~76 GB**
 projected shards (plus FASTAs). The driver requires >= 1600G free. 6.4 T is
-enough; do not copy onto `/scratch0`.
+enough; do not copy onto node-local scratch.
 
 **Encode design (do not regress):**
 
@@ -92,8 +92,8 @@ Monitor extract::
 ```sh
 ssh cs
 qstat -u $USER
-tail -f /SAN/orengolab/functional-families/contrasted/logs/ted_v6_extract.log
-# done when /SAN/orengolab/cath_plm/contrasted/ted_v6/keep/extract.done exists
+tail -f $CONTRASTED_SAN/logs/ted_v6_extract.log
+# done when $CONTRASTED_SAN_PLM/ted_v6/keep/extract.done exists
 ```
 
 ## Pipeline
@@ -112,7 +112,7 @@ Driver: `robin_ted_v6_embed.sh`.
 
 ```sh
 ssh cs
-cd /SAN/orengolab/functional-families/contrasted
+cd $CONTRASTED_SAN
 qsub analysis/pipelines/submit_extract_ted_v6.sge
 qstat -u $USER
 tail -f logs/ted_v6_extract.log
@@ -141,13 +141,13 @@ bash analysis/pipelines/robin_ted_v6_embed.sh smoke-tiny
 
 ## 2–4. Encode on robin
 
-FASTAs and embeddings stay on `cath_plm` (NFS). Do not `cp` them to `/scratch0`.
+FASTAs and embeddings stay on `cath_plm` (NFS). Do not `cp` them to node-local scratch.
 
 ```sh
 ssh robin
-cd /SAN/orengolab/functional-families/contrasted
+cd $CONTRASTED_SAN
 source .venv/bin/activate
-export HF_HOME=/SAN/orengolab/functional-families/model_cache
+export HF_HOME=$HF_HOME
 nvidia-smi --query-gpu=index,memory.used,utilization.gpu --format=csv
 
 tmux new -s ted_v6
@@ -169,7 +169,7 @@ AA/3Di, skip projection).
 
 ## Deliverable
 
-Three EmbeddingStores under `/SAN/orengolab/cath_plm/contrasted/ted_v6/`:
+Three EmbeddingStores under `$CONTRASTED_SAN_PLM/ted_v6/`:
 
 | Path | Shape | modality |
 |------|-------|----------|

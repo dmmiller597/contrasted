@@ -15,7 +15,7 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, TensorDataset
 
-# Allow `python analysis/baselines/cathe2/train.py` without installing as a package.
+# Allow `python reproduce/baselines/cathe2/train.py` without installing as a package.
 _ROOT = Path(__file__).resolve().parents[3]
 _SRC = _ROOT / "src"
 if str(_SRC) not in sys.path:

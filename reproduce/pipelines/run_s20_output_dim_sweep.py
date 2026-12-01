@@ -3,7 +3,7 @@
 
 Trains ``train/cath_s20_aa3di`` at dims 16-512 with the S20 split and
 CATH-train 1-NN lookup. Default hardware is local Apple MPS; pass
-``--accelerator gpu`` on a CUDA box.
+``--device cuda`` on a CUDA box.
 """
 
 from __future__ import annotations
@@ -11,7 +11,8 @@ from __future__ import annotations
 import argparse
 import csv
 import subprocess
-import sys
+import tempfile
+import shutil
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -30,14 +31,9 @@ RESULT_COLS = (
 )
 
 
-def _python_bin() -> str:
-    venv = PROJECT_ROOT / ".venv/bin/python"
-    return str(venv) if venv.exists() else sys.executable
-
-
 def _metrics_csv(run_dir: Path) -> Path | None:
-    hits = sorted(run_dir.glob("csv_logs/**/metrics.csv"))
-    return hits[-1] if hits else None
+    path = run_dir / "csv_logs/metrics.csv"
+    return path if path.is_file() else None
 
 
 def _last_float(rows: list[dict[str, str]], column: str) -> float | None:
@@ -56,9 +52,10 @@ def _read_knn(run_dir: Path) -> tuple[float | None, float | None]:
     with path.open(newline="") as fh:
         rows = list(csv.DictReader(fh))
     test = _last_float(rows, "test/knn_accuracy")
-    if test is None:
-        test = _last_float(rows, "test/test/knn_accuracy")
-    val = _last_float(rows, "val/knn_accuracy")
+    val = max(
+        (float(row["val/knn_accuracy"]) for row in rows if row["val/knn_accuracy"]),
+        default=None,
+    )
     return test, val
 
 
@@ -116,22 +113,20 @@ def _write_plot_tsv(results_path: Path, plot_tsv: Path) -> None:
 def _train_one(args: argparse.Namespace, dim: int) -> Path:
     run_dir = Path(args.output_root) / f"dim{dim}_s{args.seed}"
     run_dir.mkdir(parents=True, exist_ok=True)
+    if _metrics_csv(run_dir) is not None:
+        score, _ = _read_knn(run_dir)
+        if (run_dir / "projection_head.pt").is_file() and score is not None:
+            return run_dir
+        run_dir = Path(tempfile.mkdtemp(prefix=f"{run_dir.name}_retry_", dir=run_dir.parent))
+    executable = PROJECT_ROOT / ".venv/bin/contrasted"
     cmd = [
-        _python_bin(),
-        "-u",
-        "-m",
-        "contrasted.train",
-        "--config-name=train/cath_s20_aa3di",
-        f"seed={args.seed}",
-        f"model.projection_head.output_dim={dim}",
-        f"datamodule.embedding_dir={args.embedding_dir}",
-        f"datamodule.num_workers={args.num_workers}",
-        f"trainer.accelerator={args.accelerator}",
-        "trainer.devices=1",
-        f"trainer.precision={args.precision}",
-        f"trainer.max_epochs={args.max_epochs}",
-        f"trainer.deterministic={str(args.deterministic).lower()}",
-        f"hydra.run.dir={run_dir}",
+        str(executable) if executable.is_file() else shutil.which("contrasted") or "contrasted",
+        "train", "--config", "configs/train/cath_s20_aa3di.yaml",
+        "--seed", str(args.seed), "--output-dim", str(dim),
+        "--embedding-dir", str(args.embedding_dir.resolve()), "--output-dir", str(run_dir.resolve()),
+        "--num-workers", str(args.num_workers), "--device", args.device, "--precision", args.precision,
+        "--max-epochs", str(args.max_epochs),
+        "--deterministic" if args.deterministic else "--no-deterministic",
     ]
     log_path = run_dir / "train.log"
     print(f"[train] dim={dim} seed={args.seed} -> {run_dir}", flush=True)
@@ -160,8 +155,8 @@ def main() -> None:
         help="If set, run these seeds instead of --seed.",
     )
     parser.add_argument("--max-epochs", type=int, default=80)
-    parser.add_argument("--accelerator", default="mps")
-    parser.add_argument("--precision", default="32")
+    parser.add_argument("--device", default="mps")
+    parser.add_argument("--precision", choices=("fp32", "bf16", "fp16"), default="fp32")
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument("--deterministic", action="store_true")
     args = parser.parse_args()

@@ -25,7 +25,7 @@ project_root = Path(__file__).resolve().parents[3]
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
-from analysis.lib._style import (  # noqa: E402
+from reproduce.plotting.benchmark_style import (  # noqa: E402
     C,
     COLORS,
     FIGSIZE,

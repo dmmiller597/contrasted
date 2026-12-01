@@ -16,7 +16,7 @@ project_root = Path(__file__).resolve().parents[3]
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
-from analysis.lib._style import (  # noqa: E402
+from reproduce.plotting.benchmark_style import (  # noqa: E402
     C,
     COLORS,
     FIGSIZE,
@@ -29,10 +29,9 @@ from analysis.lib._style import (  # noqa: E402
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
-DEFAULT_METRICS = (
-    project_root / "reports" / "prostt5_modality_layer_loo"
-)
-DEFAULT_OUT = project_root / "benchmarks" / "prostt5_layer_loo" / "results"
+RESULTS = project_root / "reproduce" / "baselines" / "results" / "prostt5_layer_loo"
+DEFAULT_METRICS = RESULTS / "modality"
+DEFAULT_OUT = project_root / "outputs/figures"
 
 SERIES = (
     ("aa", "ProstT5-AA", C["prostt5"], 2.1, 4),
@@ -117,15 +116,16 @@ def parse_args() -> argparse.Namespace:
         "--output",
         type=Path,
         default=None,
-        help="Output path stem (default: results/prostt5_modality_layer_loo_<split>)",
+        help="Output path stem (default: the corresponding Supplementary Figure 12 panel in outputs/figures)",
     )
     return p.parse_args()
 
 
 def main() -> None:
     args = parse_args()
+    panel = {"S20": "12c", "S40": "12d"}[args.split]
     stem = args.output or (
-        DEFAULT_OUT / f"prostt5_modality_layer_loo_{args.split.lower()}"
+        DEFAULT_OUT / f"supplementary_figure_{panel}_{args.split.lower()}_modality_layers"
     )
     plot_split(args.split, args.metrics_dir, stem)
 

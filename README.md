@@ -1,110 +1,99 @@
-<p align="center">
-  <img src="contrasted-logo.png" alt="contrasted logo" style="max-width: 100%; height: auto;"/>
-</p>
+![ContrasTED logo](contrasted-logo.png)
 
-Contrastive sequence–structure embeddings for CATH homologous superfamily classification and putative novel superfamily discovery.
+ContrasTED classifies protein domains into CATH homologous superfamilies. It
+concatenates frozen ProstT5 amino-acid and Foldseek 3Di embeddings, projects
+them into a 128-dimensional space trained with center-contrastive loss, and
+looks up the nearest CATH S95 domain. The production rule accepts a match
+when its cosine distance is at most 0.25 and its shorter-to-longer length
+ratio is at least 0.60.
 
-ContrasTED encodes each protein domain with the frozen bilingual protein language model ProstT5 using its amino acid (AA) sequence and Foldseek 3Di structural-alphabet sequence (2,048-d concatenated representation), projects it through a two-layer feedforward network into a 128-d L2-normalized embedding space trained with center-contrastive loss, and classifies query domains by nearest CATH S95 representative (`d <= 0.25` and shorter-to-longer domain length ratio `>= 0.60`).
+## Install
 
-## Installation
-
-```bash
+```sh
 git clone https://github.com/dmmiller597/contrasted
 cd contrasted
-uv sync
+python -m pip install .
 ```
 
-Or `pip install -e .` from the clone. Requires Python 3.11 or 3.12.
+Use `contrasted --help` to see all six subcommands. The
+[offline demo](examples/demo/README.md) runs on precomputed embeddings
+without network access after installation.
 
-## Pretrained weights and reference index
+## Annotate with the production model
 
-Model weights and reference indexes are distributed via Zenodo rather than git. Place the downloaded files in `$CONTRASTED_DATA_DIR` (default `~/.cache/contrasted`):
-
-| File | Role |
-|---|---|
-| `aa3di_s20_seed40_head.pt` | Production 128-d projection head (AA∥3Di, seed 40) |
-| `cath_s95_index.pt` | Projected CATH v4.4 S95 reference index (71,806 domains, classes 1–3) |
-
-Filenames, SHA-256 checksums, and calibrated thresholds (`distance_cutoff = 0.25`, `min_length_ratio = 0.60`) are recorded in `src/contrasted/registry.json`. `contrasted-annotate` resolves bare filenames against `$CONTRASTED_DATA_DIR` automatically.
-
-```bash
-export CONTRASTED_DATA_DIR="${CONTRASTED_DATA_DIR:-$HOME/.cache/contrasted}"
-mkdir -p "$CONTRASTED_DATA_DIR"
-# Place aa3di_s20_seed40_head.pt and cath_s95_index.pt in $CONTRASTED_DATA_DIR
+```sh
+contrasted download
+contrasted annotate --input domains.fasta --pdb-dir domains/ --output annotations.tsv
 ```
 
-## Quick start
+The download verifies SHA-256 for `aa3di_s20_seed40_head.pt` and
+`cath_s95_index.pt`, then places them in `$CONTRASTED_DATA_DIR` (defaults to
+`~/.cache/contrasted`). While the Zenodo record is pending, use
+`contrasted download --url <asset-base-url>` with a mirror serving those two
+filenames, or place the files in the cache. Use `--head` and `--index` to
+select other artifacts.
 
-### 1. Build query embeddings (AA∥3Di)
+Direct annotation takes one structure per FASTA ID, named `<id>.pdb`, with
+Foldseek on `PATH`. Use `--di-fasta domains.3di.fasta` in place of
+`--pdb-dir` if the 3Di strings are already available. ProstT5 model and
+tokenizer revision `d7d097d5bf9a993ab8f68488b4681d6ca70db9e5` is fetched from Hugging Face on first use.
 
-Encode amino acid sequences with ProstT5 (1,024-d):
+## Reuse cached embeddings
 
-```bash
-contrasted-embed \
-  input=queries.fasta \
-  output_dir=data/embeddings/queries-aa
+```sh
+contrasted embed --input domains.fasta --modality aa --output-dir embeddings/aa
+contrasted concat --aa-store embeddings/aa --di-fasta domains.3di.fasta \
+  --output-dir embeddings/aa3di
+contrasted annotate --input domains.fasta --embedding-dir embeddings/aa3di \
+  --output annotations.tsv
 ```
 
-Combine with Foldseek 3Di representations to build a 2,048-d AA∥3Di `EmbeddingStore` (accepting a `.npy` 3Di cache, `--di-fasta`, or `--pdb-dir` with Foldseek on `PATH`):
+Omit `--input` to annotate every cached domain. The length gate requires
+residue counts on both sides. Query counts can come from full FASTA sequences
+or the embedding store. Use `--min-length-ratio 0` for a lookup without the
+length gate, including centroid lookup. Search computes cosine scores in
+float32 and breaks exact ties by the lowest reference row index.
+The production S95 index stores its vectors in float16.
 
-```bash
-contrasted-build-concat-store \
-  --aa-store data/embeddings/queries-aa \
-  --di-cache-npy path/to/3di_embeddings.npy \
-  --di-cache-ids path/to/3di_embedding_ids.txt \
-  --output-dir data/embeddings/queries-aa3di
+## Build an index or train a head
+
+```sh
+contrasted make-db --input reference.fasta --embedding-dir embeddings/reference \
+  --labels reference_labels.tsv --dtype float16 --output reference_index.pt
+contrasted annotate --embedding-dir embeddings/aa3di --index reference_index.pt \
+  --output custom_annotations.tsv
+
+contrasted train --config configs/train/cath_s20_aa3di.yaml \
+  --embedding-dir data/embeddings/cath-s100-aa3di-concat-s20 \
+  --device cpu --precision fp32 --output-dir outputs/cath_s20
 ```
 
-### 2. Annotate against CATH S95
+The recipes in `configs/train/` cover CATH+TED, CATH-only AA∥3Di, AA-only, and
+the H50 held-out experiment. Training writes the resolved YAML, provenance,
+`csv_logs/metrics.csv`, a best checkpoint, and a standalone
+`projection_head.pt` under the output directory.
 
-```bash
-contrasted-annotate \
-  input=queries.fasta \
-  embedding_dir=data/embeddings/queries-aa3di
-```
+## System requirements and runtime
 
-Defaults: 1-NN search (`method=knn`, `k=1`) against `cath_s95_index.pt` using `aa3di_s20_seed40_head.pt`, `distance_cutoff=0.25`, and `min_length_ratio=0.60` (applied whenever both query FASTA sequences and index domain lengths are present). Output is written to `outputs/annotations/{fasta_stem}_annotations.tsv` with columns `query_id`, `predicted_annotation`, and `distance`.
+| Item | Requirement or measurement |
+| --- | --- |
+| Python and OS | Python 3.11 or 3.12 on Linux or macOS |
+| Hardware | CPU for cached inference. CUDA or MPS is optional for projection and encoding. |
+| RAM | Measured just under 1 GB process RSS for the 120,707-domain cached run. The database and model determine additional memory for custom runs. |
+| Offline demo | 20 domains, ~83 KB of cached embeddings, 5.1 s including startup on the benchmark machine |
+| PyTorch CPU, 1 thread | 20,173 domains/s, 942.9 MB peak RSS |
+| PyTorch CPU, 16 threads | 42,744 domains/s, 951.0 MB peak RSS |
 
-### 3. Build a custom reference index
+The cached benchmark used an Apple M3 Max and a 71,806-domain reference.
+These times include projecting the cached AA∥3Di vectors, running 1-NN
+search, and applying the inference gates. Direct annotation also runs ProstT5 encoding. The
+[benchmark report](reproduce/baselines/results/runtime/release_v1.json)
+includes projection, lookup, annotation, and the pre-release implementation.
 
-```bash
-contrasted-make-db \
-  input=reference.fasta \
-  embedding_dir=data/embeddings/reference-aa3di \
-  label_file=reference-labels.txt \
-  index_path=my_index.pt
-```
+## Reproduce and cite
 
-Then annotate with `index=my_index.pt`.
+To redraw a manuscript figure or table, follow the [reproduction guide](REPRODUCIBILITY.md). Browse the [workflow directory](reproduce/) by analysis or the [output directory](outputs/) by result. The [atlas guide](browser/README.md) covers the local CATH browser.
 
-### 4. Train a projection head (optional)
-
-```bash
-contrasted-train --config-name=train/cath_s20_aa3di
-```
-
-Uses the center-contrastive loss recipe (`scale=32`, `margin=0.3`, `lambda=1.0`, `label_smoothing=0.1`) on 2,048-d AA∥3Di embeddings. Override `datamodule.embedding_dir` and split FASTAs for local stores.
-
-## Console scripts
-
-| Script | Role |
-|---|---|
-| `contrasted-embed` | Encode domain FASTA sequences with ProstT5 |
-| `contrasted-build-concat-store` | Assemble a 2,048-d AA∥3Di `EmbeddingStore` |
-| `contrasted-make-db` | Project a reference set into a `VectorIndex` (with domain lengths) |
-| `contrasted-annotate` | Classify queries by 1-NN (or centroid) search with distance & length-ratio cutoffs |
-| `contrasted-train` | Train a ContrasTED projection head (Hydra) |
-
-## Repository layout
-
-- `src/contrasted/` — Core Python package for embedding, training, indexing, and superfamily annotation.
-- `configs/` — Hydra recipes for training, embedding, indexing, and annotation.
-- `tests/` — Unit and integration test suite for the core package and S20 split invariants.
-- `reproduce/` — Self-contained analysis, novel-superfamily discovery workflow, and figure/table reproduction scripts for the manuscript (see `REPRODUCIBILITY.md`).
-- `browser/` — Optional local interactive UMAP + 3D structure explorer for CATH domain embeddings (see `browser/README.md`).
-
-## Citation
-
-> Miller, D., Bordin, N., Jeyananthan, J., Waman, V., Heinzinger, M. & Orengo, C. *Mapping unclassified AlphaFold domains reveals protein family diversity within known folds.* (2026).
-
-Code and data archive DOIs (Zenodo) will be linked here upon public release.
+Miller, D., Bordin, N., Jeyananthan, J., Waman, V., Heinzinger, M., and
+Orengo, C. *Mapping unclassified AlphaFold domains reveals protein family
+diversity within known folds.* (2026).

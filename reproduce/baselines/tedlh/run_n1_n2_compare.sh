@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Time hhblits -n 1 vs -n 2, then search S20 val/test and S95 LOO at -n 2.
 set -euo pipefail
+_env="$(dirname "${BASH_SOURCE[0]}")/../../env.sh"; [[ -f $_env ]] && . "$_env"  # .env locations
 
-HH="/SAN/orengolab/functional-families/contrasted/.cache/tedlh/hhsuite/hhblits"
-GA="/SAN/orengolab/cath_plm/contrasted/outputs/tedlh_gated/gated_assign.py"
-LABELS="/SAN/orengolab/cath_plm/contrasted/outputs/tedlh_gated/cath-domain-sf-list-c123-v4_4.txt"
-TRAINONLY="/SAN/orengolab/functional-families/contrasted/.cache/tedlh/dbs/tedlh-trainonly-s20-75b8843e-20260901"
-FULL="/SAN/orengolab/functional-families/contrasted/.cache/tedlh/dbs/tedlh-full"
-FF="/SAN/orengolab/functional-families/contrasted"
-OUT="/scratch0/dmiller/contrasted/outputs/tedlh_gated"
+HH="${CONTRASTED_SAN:?}/.cache/tedlh/hhsuite/hhblits"
+GA="${CONTRASTED_SAN_PLM:?}/outputs/tedlh_gated/gated_assign.py"
+LABELS="${CONTRASTED_SAN_PLM:?}/outputs/tedlh_gated/cath-domain-sf-list-c123-v4_4.txt"
+TRAINONLY="${CONTRASTED_SAN:?}/.cache/tedlh/dbs/tedlh-trainonly-s20-75b8843e-20260901"
+FULL="${CONTRASTED_SAN:?}/.cache/tedlh/dbs/tedlh-full"
+FF="${CONTRASTED_SAN:?}"
+OUT="${CONTRASTED_SCRATCH:?}/outputs/tedlh_gated"
 N2="$OUT/n2"
 WORKERS="${WORKERS:-180}"
 export OMP_NUM_THREADS=1
@@ -94,10 +95,12 @@ score_split() {
 echo "==== timing sample (24 assigned + 24 unassigned S20 val, all 3 classes) ====" | tee -a "$N2/wall.log"
 python3 - <<'PY'
 import csv
+import os
 from pathlib import Path
-src = Path("/SAN/orengolab/cath_plm/contrasted/outputs/tedlh_gated/s20_val.tsv")
-qdir = Path("/scratch0/dmiller/contrasted/outputs/classification_accuracy/tedlh_runs/S20_trainonly_75b8843e_val/queries")
-out = Path("/scratch0/dmiller/contrasted/outputs/tedlh_gated/n2/timing_queries.txt")
+SAN_PLM, SCRATCH = Path(os.environ["CONTRASTED_SAN_PLM"]), Path(os.environ["CONTRASTED_SCRATCH"])
+src = SAN_PLM / "outputs/tedlh_gated/s20_val.tsv"
+qdir = SCRATCH / "outputs/classification_accuracy/tedlh_runs/S20_trainonly_75b8843e_val/queries"
+out = SCRATCH / "outputs/tedlh_gated/n2/timing_queries.txt"
 rows = list(csv.DictReader(src.open(), delimiter="\t"))
 assigned = [r["query_id"] for r in rows if r["assigned"] == "1"][:24]
 unassigned = [r["query_id"] for r in rows if r["assigned"] == "0"][:24]
@@ -122,10 +125,10 @@ done
 
 echo "==== S20 val/test n=2 ====" | tee -a "$N2/wall.log"
 search_split s20_val \
-  /scratch0/dmiller/contrasted/outputs/classification_accuracy/tedlh_runs/S20_trainonly_75b8843e_val/queries \
+  ${CONTRASTED_SCRATCH:?}/outputs/classification_accuracy/tedlh_runs/S20_trainonly_75b8843e_val/queries \
   "$TRAINONLY" 2
 search_split s20_test \
-  /scratch0/dmiller/contrasted/outputs/classification_accuracy/tedlh_runs/S20_trainonly_75b8843e_test/queries \
+  ${CONTRASTED_SCRATCH:?}/outputs/classification_accuracy/tedlh_runs/S20_trainonly_75b8843e_test/queries \
   "$TRAINONLY" 2
 
 score_split s20_val 2 "$FF/data/cath_s20_split/val_ids.txt"
@@ -133,7 +136,7 @@ score_split s20_test 2 "$FF/data/cath_s20_split/test_ids.txt"
 
 echo "==== S95 LOO n=2 ====" | tee -a "$N2/wall.log"
 search_split s95_loo \
-  /scratch0/dmiller/contrasted/outputs/cath_s95_loo_tedlh_full_selfexcl/queries \
+  ${CONTRASTED_SCRATCH:?}/outputs/cath_s95_loo_tedlh_full_selfexcl/queries \
   "$FULL" 2
 score_split s95_loo 2 "$FF/outputs/cath_s95_loo_c123_assignment_v1/roster.tsv"
 

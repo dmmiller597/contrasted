@@ -13,9 +13,9 @@ Design differences from the archived S40-rep encoder:
 
 Coordinator::
 
-    .venv/bin/python analysis/pipelines/embed_ted_v6_multigpu.py \\
-      --manifest /scratch0/.../ted_v6_prep/aa/manifest.json \\
-      --output-dir /scratch0/.../embeddings/ted_v6/wave00/aa \\
+    .venv/bin/python reproduce/pipelines/embed_ted_v6_multigpu.py \\
+      --manifest $CONTRASTED_SCRATCH/ted_v6_prep/aa/manifest.json \\
+      --output-dir $CONTRASTED_SCRATCH/embeddings/ted_v6/wave00/aa \\
       --gpus 0,1,2,3,4,5,6 --num-gpus 7 \\
       --modality aa \\
       --model $PROSTT5_FP16
@@ -642,15 +642,15 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument(
         "--model",
-        default=(
-            "/SAN/orengolab/functional-families/model_cache/hub/"
-            "models--Rostlab--ProstT5_fp16/snapshots/"
-            "07a6547d51de603f1be84fd9f2db4680ee535a86"
+        default=os.path.join(
+            os.environ.get("HF_HOME", os.path.expanduser("~/.cache/huggingface")),
+            "hub/models--Rostlab--ProstT5_fp16/snapshots/"
+            "07a6547d51de603f1be84fd9f2db4680ee535a86",
         ),
     )
     parser.add_argument(
         "--hf-home",
-        default="/SAN/orengolab/functional-families/model_cache",
+        default=os.environ.get("HF_HOME", os.path.expanduser("~/.cache/huggingface")),
     )
     parser.add_argument("--gpus", default="0,1,2,3,4,5,6")
     parser.add_argument("--num-gpus", type=int, default=7)

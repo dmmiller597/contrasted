@@ -9,9 +9,10 @@ import numpy as np
 import polars as pl
 import torch
 import torch.nn as nn
-from tqdm import tqdm
 
-from analysis.lib._utils import get_device, l2_normalize, load_labels_dict, load_pt_embeddings
+from reproduce.baselines.classification_accuracy.shared import get_device, l2_normalize, load_labels_dict
+from contrasted.data import EmbeddingStore, load_domain_ids_from_fasta
+from contrasted.projection import project
 from contrasted.search import VectorIndex
 
 
@@ -57,26 +58,6 @@ def count_fasta_ids(fasta_path: Path) -> int:
     return count
 
 
-def project_embeddings_array(
-    embeddings: np.ndarray,
-    model: nn.Module | None,
-    device: torch.device,
-    batch_size: int,
-    desc: str,
-) -> np.ndarray:
-    if model is None:
-        return embeddings
-    projected = []
-    for start in tqdm(range(0, len(embeddings), batch_size), desc=desc):
-        batch = torch.from_numpy(embeddings[start:start + batch_size]).float().to(device)
-        with torch.no_grad():
-            proj = model(batch).cpu().numpy()
-        projected.append(proj)
-    if not projected:
-        return np.array([])
-    return np.vstack(projected).astype(np.float32)
-
-
 @dataclass
 class EmbeddingBenchmarkConfig:
     """Configuration for embedding-based k-NN benchmark."""
@@ -102,30 +83,27 @@ def run_embedding_knn_benchmark(
 
     id_to_sf = load_labels_dict(config.labels_file)
 
-    lookup_embs, _, lookup_ids, _ = load_pt_embeddings(
-        config.embedding_dir,
-        fasta_path=config.lookup_fasta,
-    )
-    if len(lookup_embs) == 0:
-        return None, 0.0, 0
+    store = EmbeddingStore.from_dir(config.embedding_dir)
 
-    lookup_embs = project_embeddings_array(
-        lookup_embs, config.model, device, config.batch_size, "Projecting lookup"
-    )
-    lookup_embs = l2_normalize(lookup_embs)
+    def normalized_vectors(rows: list[int], desc: str) -> np.ndarray:
+        if config.model is None:
+            return l2_normalize(store.embeddings[rows])
+        projected = project(
+            config.model, store.embeddings, rows, device=device,
+            batch_size=config.batch_size, desc=desc,
+        )
+        return l2_normalize(projected.float().numpy())
+
+    lookup_rows, lookup_ids, _ = store.resolve(load_domain_ids_from_fasta(config.lookup_fasta))
+    if not lookup_rows:
+        return None, 0.0, 0
+    lookup_embs = normalized_vectors(lookup_rows, "Projecting lookup")
 
     n_total_queries = count_fasta_ids(config.query_fasta)
-    query_embs, _, query_ids, _ = load_pt_embeddings(
-        config.embedding_dir,
-        fasta_path=config.query_fasta,
-    )
-    if len(query_embs) == 0:
+    query_rows, query_ids, _ = store.resolve(load_domain_ids_from_fasta(config.query_fasta))
+    if not query_rows:
         return None, 0.0, n_total_queries
-
-    query_embs = project_embeddings_array(
-        query_embs, config.model, device, config.batch_size, "Projecting query"
-    )
-    query_embs = l2_normalize(query_embs)
+    query_embs = normalized_vectors(query_rows, "Projecting query")
 
     index = VectorIndex(
         torch.from_numpy(lookup_embs).float(),

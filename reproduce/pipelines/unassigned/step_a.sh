@@ -3,11 +3,12 @@
 # unassigned = every domain in neither agreed_h nor held. ids.txt is two C-sorted
 # blocks (ted100-covered, then ted_redundant-only), so the anti-join runs per block.
 set -euo pipefail
+_env="$(dirname "${BASH_SOURCE[0]}")/../../env.sh"; [[ -f $_env ]] && . "$_env"  # .env locations
 export LC_ALL=C
 TAB=$'\t'
-T=/SAN/orengolab/cath_plm/contrasted/ted_v6
-D=/scratch0/dmiller/unassigned
-S=/dev/shm/dmiller-unassigned
+T=${CONTRASTED_SAN_PLM:?}/ted_v6
+D=${CONTRASTED_SCRATCH:?}/unassigned
+S=${CONTRASTED_SHM}/contrasted-unassigned
 IDS=$T/projected_s20_seed40/ids.txt
 H=$T/assignments/homcheck_c_fs
 BOUNDARY=268996785

@@ -1,0 +1,196 @@
+{
+  "equivalence": {
+    "production_fp32": {
+      "reference_rows": 71806,
+      "matching_queries": 1028,
+      "max_frozen_distance_delta": 0.0,
+      "assigned": 1026,
+      "correct": 1026,
+      "unknown": 2,
+      "self_retrievals": 952
+    },
+    "calibration_fp32": {
+      "reference_rows": 68962,
+      "matching_queries": 1028,
+      "max_frozen_distance_delta": 0.0,
+      "assigned": 1028,
+      "correct": 945,
+      "unknown": 0,
+      "self_retrievals": 0
+    },
+    "table1_seed40": {
+      "reference_rows": 116301,
+      "matching_queries": 1028,
+      "max_frozen_distance_delta": 0.0,
+      "assigned": 1028,
+      "correct": 949,
+      "unknown": 0,
+      "self_retrievals": 0
+    },
+    "table1_seed41": {
+      "reference_rows": 116301,
+      "matching_queries": 1028,
+      "max_frozen_distance_delta": 0.0,
+      "assigned": 1028,
+      "correct": 960,
+      "unknown": 0,
+      "self_retrievals": 0
+    },
+    "table1_seed42": {
+      "reference_rows": 116301,
+      "matching_queries": 1028,
+      "max_frozen_distance_delta": 0.0,
+      "assigned": 1028,
+      "correct": 955,
+      "unknown": 0,
+      "self_retrievals": 0
+    }
+  },
+  "benchmark": {
+    "cpu": "Apple M3 Max",
+    "os": "macOS-27.0.1-arm64-arm-64bit",
+    "all_threads": 16,
+    "measurements": [
+      {
+        "stage": "projection",
+        "implementation": "release",
+        "threads": 1,
+        "domains": 10000,
+        "seconds": 0.0562,
+        "domains_per_second": 177999.7,
+        "peak_rss_mb": 341.3,
+        "torch_version": "2.6.0"
+      },
+      {
+        "stage": "projection",
+        "implementation": "release",
+        "threads": 1,
+        "domains": 120707,
+        "seconds": 0.6216,
+        "domains_per_second": 194192.3,
+        "peak_rss_mb": 855.6,
+        "torch_version": "2.6.0"
+      },
+      {
+        "stage": "lookup",
+        "implementation": "release",
+        "threads": 1,
+        "domains": 10000,
+        "seconds": 0.4172,
+        "domains_per_second": 23970.5,
+        "peak_rss_mb": 442.8,
+        "torch_version": "2.6.0"
+      },
+      {
+        "stage": "annotation",
+        "implementation": "release",
+        "threads": 1,
+        "domains": 10000,
+        "seconds": 0.6751,
+        "domains_per_second": 14812.6,
+        "peak_rss_mb": 433.8,
+        "torch_version": "2.6.0"
+      },
+      {
+        "stage": "annotation",
+        "implementation": "release",
+        "threads": 1,
+        "domains": 120707,
+        "seconds": 5.9836,
+        "domains_per_second": 20173.1,
+        "peak_rss_mb": 942.9,
+        "torch_version": "2.6.0"
+      },
+      {
+        "stage": "legacy",
+        "implementation": "pre-release-fp16",
+        "threads": 1,
+        "domains": 10000,
+        "seconds": 4.4035,
+        "domains_per_second": 2270.9,
+        "peak_rss_mb": 1241.8,
+        "torch_version": "2.6.0"
+      },
+      {
+        "stage": "legacy",
+        "implementation": "pre-release-fp16",
+        "threads": 1,
+        "domains": 120707,
+        "seconds": 50.5913,
+        "domains_per_second": 2385.9,
+        "peak_rss_mb": 1822.3,
+        "torch_version": "2.6.0"
+      },
+      {
+        "stage": "projection",
+        "implementation": "release",
+        "threads": 16,
+        "domains": 10000,
+        "seconds": 0.0433,
+        "domains_per_second": 231051.8,
+        "peak_rss_mb": 347.4,
+        "torch_version": "2.6.0"
+      },
+      {
+        "stage": "projection",
+        "implementation": "release",
+        "threads": 16,
+        "domains": 120707,
+        "seconds": 0.4722,
+        "domains_per_second": 255634.7,
+        "peak_rss_mb": 863.0,
+        "torch_version": "2.6.0"
+      },
+      {
+        "stage": "lookup",
+        "implementation": "release",
+        "threads": 16,
+        "domains": 10000,
+        "seconds": 0.1621,
+        "domains_per_second": 61690.2,
+        "peak_rss_mb": 452.5,
+        "torch_version": "2.6.0"
+      },
+      {
+        "stage": "annotation",
+        "implementation": "release",
+        "threads": 16,
+        "domains": 10000,
+        "seconds": 0.4298,
+        "domains_per_second": 23267.8,
+        "peak_rss_mb": 441.0,
+        "torch_version": "2.6.0"
+      },
+      {
+        "stage": "annotation",
+        "implementation": "release",
+        "threads": 16,
+        "domains": 120707,
+        "seconds": 2.824,
+        "domains_per_second": 42743.8,
+        "peak_rss_mb": 951.0,
+        "torch_version": "2.6.0"
+      },
+      {
+        "stage": "legacy",
+        "implementation": "pre-release-fp16",
+        "threads": 16,
+        "domains": 10000,
+        "seconds": 0.8919,
+        "domains_per_second": 11211.8,
+        "peak_rss_mb": 1261.6,
+        "torch_version": "2.6.0"
+      },
+      {
+        "stage": "legacy",
+        "implementation": "pre-release-fp16",
+        "threads": 16,
+        "domains": 120707,
+        "seconds": 7.2699,
+        "domains_per_second": 16603.6,
+        "peak_rss_mb": 1907.4,
+        "torch_version": "2.6.0"
+      }
+    ]
+  }
+}

@@ -57,14 +57,14 @@ method to the reachable subset (n=623 / 667):
 - HH-suite binary + DBs staged on **SAN** (`.cache/tedlh/`).
 - Reads split FASTAs read-only from the SAN repo.
 - Writes `.hhr` / prediction TSVs under robin scratch `outputs/`.
-- `/scratch0` is **node-local** (cs ≠ robin). Stage tools/DB on **SAN**; write
+- Scratch (`$CONTRASTED_SCRATCH`) is **node-local** (cs ≠ robin). Stage tools/DB on **SAN**; write
   `.hhr` on robin scratch.
 
 ## Workflow
 
 ```bash
 # 1. Stage (internet) -- on cs
-ssh cs && cd /SAN/orengolab/functional-families/contrasted
+ssh cs && cd $CONTRASTED_SAN
 bash analysis/baselines/tedlh/stage_on_cs.sh        # HH-suite + lite
 bash analysis/baselines/tedlh/stage_full_on_cs.sh   # class1/2/3 (~7.5 GB)
 

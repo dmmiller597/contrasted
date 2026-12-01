@@ -15,6 +15,12 @@ deliberately excluded from training. Use ``trainonly`` for reportable numbers.
 
 from __future__ import annotations
 
+import sys as _sys
+from pathlib import Path as _Path
+
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))  # repository root
+from reproduce.paths import SAN, SCRATCH  # noqa: E402  (set in .env)
+
 import argparse
 import re
 from dataclasses import dataclass
@@ -211,9 +217,9 @@ def main() -> int:
     p.add_argument(
         "--root",
         type=Path,
-        default=Path("/SAN/orengolab/functional-families/contrasted"),
+        default=Path(SAN),
     )
-    p.add_argument("--scratch", type=Path, default=Path("/scratch0/dmiller/contrasted"))
+    p.add_argument("--scratch", type=Path, default=Path(SCRATCH))
     p.add_argument("--min-prob", type=float, default=50.0)
     p.add_argument(
         "--label-map",

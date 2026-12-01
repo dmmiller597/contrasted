@@ -23,15 +23,15 @@ project_root = Path(__file__).resolve().parents[3]
 if str(project_root) not in os.sys.path:
     os.sys.path.insert(0, str(project_root))
 
-from analysis.lib._utils import (  # noqa: E402
+from reproduce.baselines.classification_accuracy.shared import (  # noqa: E402
     compute_classification_metrics,
     extract_domain_id_from_pdb_name,
     get_device,
-    load_contrasted_model,
     load_domain_ids_from_fasta,
     load_labels_dict,
-    load_pt_embeddings,
 )
+from contrasted.data import EmbeddingStore
+from contrasted.projection import ProjectionHead, project
 from contrasted.search import search_numpy  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -696,14 +696,12 @@ def run_contrasted(
     logger.info(f"Using device: {device}")
     logger.info(f"Loading model from {model_path}")
 
-    model = load_contrasted_model(model_path, device)
+    head = ProjectionHead.load(model_path, map_location=device)
 
     logger.info(f"Loading embeddings from {embedding_dir}")
-    embeddings_all, _, ids, _ = load_pt_embeddings(embedding_dir)
-
-    id_to_idx = {domain_id: i for i, domain_id in enumerate(ids)}
-    lookup_indices = [id_to_idx[did] for did in lookup_ids if did in id_to_idx]
-    query_indices = [id_to_idx[did] for did in query_ids if did in id_to_idx]
+    store = EmbeddingStore.from_dir(embedding_dir)
+    lookup_indices, lookup_domain_ids, _ = store.resolve(lookup_ids)
+    query_indices, query_domain_ids, _ = store.resolve(query_ids)
 
     logger.info(
         "Found %d lookup embeddings, %d query embeddings",
@@ -715,47 +713,26 @@ def run_contrasted(
         logger.warning("Not enough embeddings found. Skipping Contrasted.")
         return None
 
-    def project_array(embeddings: np.ndarray, desc: str) -> np.ndarray:
-        projected_list = []
-        for start in tqdm(range(0, len(embeddings), batch_size), desc=desc):
-            batch = torch.from_numpy(embeddings[start : start + batch_size]).to(device)
-            with torch.no_grad():
-                projected = model(batch).cpu().numpy()
-            projected_list.append(projected)
-        return np.vstack(projected_list).astype(np.float32)
-
-    lookup_embeddings = project_array(
-        embeddings_all[lookup_indices],
+    lookup_embeddings = project(
+        head, store.embeddings, lookup_indices, device=device, batch_size=batch_size,
         desc="Projecting lookup embeddings",
-    )
-    lookup_domain_ids = [ids[i] for i in lookup_indices]
-    lookup_norms = np.linalg.norm(lookup_embeddings, axis=1, keepdims=True)
-    lookup_embeddings_norm = lookup_embeddings / (lookup_norms + 1e-8)
+    ).numpy()
 
-    query_embeddings = project_array(
-        embeddings_all[query_indices],
+    query_embeddings = project(
+        head, store.embeddings, query_indices, device=device, batch_size=batch_size,
         desc="Projecting query embeddings",
-    )
-    query_domain_ids = [ids[i] for i in query_indices]
+    ).numpy()
 
     results = []
     n_total_queries = len(query_domain_ids)
-    for query_id, query_emb in tqdm(
-        zip(query_domain_ids, query_embeddings),
+    similarities, indices = search_numpy(query_embeddings, lookup_embeddings, 1, device=device)
+    distances = (1.0 - similarities[:, 0]).tolist()
+    targets = indices[:, 0].tolist()
+    for query_id, top_idx, top_distance in tqdm(
+        zip(query_domain_ids, targets, distances, strict=True),
         desc="Processing queries",
-        total=len(query_domain_ids),
+        total=n_total_queries,
     ):
-        query_emb = query_emb.reshape(1, -1)
-        query_norm = np.linalg.norm(query_emb, axis=1, keepdims=True)
-        query_emb_norm = query_emb / (query_norm + 1e-8)
-
-        similarities, indices = search_numpy(
-            query_emb_norm, lookup_embeddings_norm, 1, device=device
-        )
-        distances = 1.0 - similarities[0]
-        top_idx = indices[0][0]
-        top_distance = distances[0]
-
         if top_distance > distance_cutoff:
             continue
 

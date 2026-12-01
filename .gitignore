@@ -33,16 +33,17 @@ build/
 .claude/
 
 # Data, model weights, outputs & legacy local directories (distributed via Zenodo)
-checkpoints/
-data/
-outputs/
+/checkpoints/
+/data/
+/outputs/*
+!/outputs/README.md
 wandb/
 _archive/
-analysis/
+/analysis/
 _contrasted-manuscript/
 tasks/
 atlas/
-scripts/
+/scripts/
 
 # Local lab notes
 CLAUDE.md

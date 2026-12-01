@@ -15,7 +15,16 @@ Open [the local atlas](http://127.0.0.1:18765/). Use `--port` to choose another 
 
 ## Map data
 
-The prepared coordinates are in `outputs/contrasted_browser/atlas.npz`. To rebuild them from `analysis/novel_clusters/contrasted_merge/emb_prod.npy` and its paired `ids.txt`, run:
+Place the 128-dimensional float32 production vectors in
+`outputs/contrasted_browser/emb_prod.npy` and their ordered IDs in
+`outputs/contrasted_browser/ids.txt`. The server also reads
+`data/cath-domain-seqs-S100-v4_4.fasta` and
+`data/cath-domain-sf-list-c123-v4_4.txt`. It derives the class 1–3 roster
+by joining those two files. The display names ship under `reproduce/data/`.
+Structures are optional.
+
+Place the matching map in `outputs/contrasted_browser/atlas.npz` or build it
+from the projected vectors:
 
 ```sh
 .venv/bin/python browser/build_map.py

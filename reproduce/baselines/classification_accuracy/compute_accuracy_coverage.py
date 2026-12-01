@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from types import SimpleNamespace
 from pathlib import Path
 
 import numpy as np
@@ -23,16 +22,14 @@ project_root = Path(__file__).resolve().parents[3]
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
-import torch
-
-from analysis.lib._utils import (
+from reproduce.baselines.classification_accuracy.shared import (
     extract_cath_levels,
     get_device,
-    load_contrasted_model,
     load_labels,
-    load_pt_embeddings,
 )
 
+from contrasted.data import EmbeddingStore, load_domain_ids_from_fasta
+from contrasted.projection import ProjectionHead, project
 from contrasted.search import normalize_numpy, search_numpy
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -120,7 +117,6 @@ def compute_accuracy_coverage(
     similarities, indices = search_numpy(test_embeddings_norm, lookup_embeddings_norm, k=1)
 
     # Convert similarities to distances (cosine distance = 1 - cosine similarity)
-    # FAISS returns cosine similarities for IndexFlatIP
     distances = 1.0 - similarities[:, 0]  # k=1, so take first column
     distances = np.clip(distances, 0.0, 2.0)
 
@@ -138,51 +134,24 @@ def compute_accuracy_coverage(
         for label in nn_labels
     ])
 
-    # Extract hierarchy levels
-    test_levels_C = np.array([extract_cath_levels(code, 'C') for code in test_cath_codes])
-    test_levels_A = np.array([extract_cath_levels(code, 'A') for code in test_cath_codes])
-    test_levels_T = np.array([extract_cath_levels(code, 'T') for code in test_cath_codes])
-    test_levels_H = np.array([extract_cath_levels(code, 'H') for code in test_cath_codes])
+    matches = {}
+    for level in "CATH":
+        truth = [extract_cath_levels(code, level) for code in test_cath_codes]
+        nearest = [extract_cath_levels(code, level) for code in nn_cath_codes]
+        matches[level] = np.equal(truth, nearest)
 
-    nn_levels_C = np.array([extract_cath_levels(code, 'C') for code in nn_cath_codes])
-    nn_levels_A = np.array([extract_cath_levels(code, 'A') for code in nn_cath_codes])
-    nn_levels_T = np.array([extract_cath_levels(code, 'T') for code in nn_cath_codes])
-    nn_levels_H = np.array([extract_cath_levels(code, 'H') for code in nn_cath_codes])
-
-    # Check matches at each level
-    matches_C = test_levels_C == nn_levels_C
-    matches_A = test_levels_A == nn_levels_A
-    matches_T = test_levels_T == nn_levels_T
-    matches_H = test_levels_H == nn_levels_H
-
-    # Compute metrics for each threshold
     rows = []
-    n_test = len(test_embeddings)
-
     for threshold in thresholds:
-        # Coverage: fraction of test samples with nearest neighbor within threshold
-        within_threshold = distances <= threshold
-        coverage = float(within_threshold.sum() / n_test) if n_test > 0 else 0.0
-
-        # Accuracy: of samples within threshold, what fraction have correct classification
-        n_within = within_threshold.sum()
-        if n_within > 0:
-            acc_C = float((within_threshold & matches_C).sum() / n_within)
-            acc_A = float((within_threshold & matches_A).sum() / n_within)
-            acc_T = float((within_threshold & matches_T).sum() / n_within)
-            acc_H = float((within_threshold & matches_H).sum() / n_within)
-        else:
-            # When coverage is 0, accuracy defaults to 100% (perfect when no predictions)
-            acc_C = acc_A = acc_T = acc_H = 1.0
-
-        rows.append({
-            'threshold': float(threshold),
-            'coverage': coverage,
-            'accuracy_C': acc_C,
-            'accuracy_A': acc_A,
-            'accuracy_T': acc_T,
-            'accuracy_H': acc_H,
-        })
+        within = distances <= threshold
+        count = within.sum()
+        row = {
+            "threshold": float(threshold),
+            "coverage": float(count / len(within)) if len(within) else 0.0,
+        }
+        for level, correct in matches.items():
+            # The published curve assigns accuracy 1 at zero coverage.
+            row[f"accuracy_{level}"] = float(correct[within].mean()) if count else 1.0
+        rows.append(row)
 
     return pl.DataFrame(rows)
 
@@ -240,52 +209,21 @@ def main():
     # Load label mapping
     _, labels_idx_to_sf = load_labels(args.labels_file)
 
-    # Load raw embeddings from .pt file (filtered by FASTA)
-    logger.info("Loading lookup embeddings...")
-    lookup_embeddings, lookup_labels, _, lookup_idx_to_sf = load_pt_embeddings(
-        args.embedding_dir,
-        args.lookup_fasta,
-    )
-    logger.info("Loading test embeddings...")
-    test_embeddings, test_labels, _, test_idx_to_sf = load_pt_embeddings(
-        args.embedding_dir,
-        args.test_fasta,
-    )
-
-    if lookup_embeddings.size == 0 or test_embeddings.size == 0:
+    store = EmbeddingStore.from_dir(args.embedding_dir, require_labels=True)
+    lookup_rows, _, _ = store.resolve(load_domain_ids_from_fasta(args.lookup_fasta))
+    test_rows, _, _ = store.resolve(load_domain_ids_from_fasta(args.test_fasta))
+    if not lookup_rows or not test_rows:
         raise ValueError("No embeddings found for lookup or test set.")
-
-    idx_to_sf = lookup_idx_to_sf or test_idx_to_sf or labels_idx_to_sf
-
-    # Load model with PyTorch 2.6+ compatibility
-    logger.info("Loading model...")
+    assert store.labels is not None
+    idx_to_sf = store.idx_to_label or labels_idx_to_sf
     device = get_device()
-    model = load_contrasted_model(args.checkpoint, device)
+    head = ProjectionHead.load(args.checkpoint, map_location=device)
 
-    def project_array(embeddings: np.ndarray) -> np.ndarray:
-        projected_list = []
-        for start in range(0, len(embeddings), args.batch_size):
-            batch = (
-                torch.from_numpy(embeddings[start : start + args.batch_size])
-                .float()
-                .to(device)
-            )
-            with torch.no_grad():
-                projected = model(batch).cpu().numpy()
-            projected_list.append(projected)
-        return np.vstack(projected_list).astype(np.float32)
-
-    logger.info("Projecting embeddings...")
-    lookup_result = SimpleNamespace(
-        embeddings=project_array(lookup_embeddings),
-        labels=lookup_labels,
-        superfamily_names=idx_to_sf,
-    )
-    test_result = SimpleNamespace(
-        embeddings=project_array(test_embeddings),
-        labels=test_labels,
-        superfamily_names=idx_to_sf,
-    )
+    def project_rows(rows):
+        return project(
+            head, store.embeddings, rows, device=device, batch_size=args.batch_size,
+            desc=None,
+        ).numpy()
 
     # Generate thresholds
     thresholds = np.arange(args.threshold_min, args.threshold_max + args.threshold_step, args.threshold_step)
@@ -294,12 +232,12 @@ def main():
     # Compute accuracy and coverage
     logger.info("Computing accuracy and coverage...")
     df_results = compute_accuracy_coverage(
-        lookup_result.embeddings,
-        lookup_result.labels,
-        lookup_result.superfamily_names,
-        test_result.embeddings,
-        test_result.labels,
-        test_result.superfamily_names,
+        project_rows(lookup_rows),
+        store.labels[lookup_rows],
+        idx_to_sf,
+        project_rows(test_rows),
+        store.labels[test_rows],
+        idx_to_sf,
         thresholds,
     )
 

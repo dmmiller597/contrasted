@@ -1,6 +1,6 @@
 # Novel-superfamily protocol: what was run
 
-Run folder (robin): `/SAN/orengolab/cath_plm/contrasted/ted_v6/unassigned_protocol_v1/nsf_pipeline_2026-11-19/`
+Run folder (robin): `$CONTRASTED_SAN_PLM/ted_v6/unassigned_protocol_v1/nsf_pipeline_2026-11-19/`
 Driver: `code/run_pipeline.sh code/config.json`. Every step writes a marker in `done/` and a log in `logs/`. All parameters are in `code/config.json`.
 
 **Tools**
@@ -9,7 +9,7 @@ Driver: `code/run_pipeline.sh code/config.json`. Every step writes a marker in `
 - MAFFT
 - `gavg`, a C++ average-linkage program written for this pipeline
 
-**Compute:** robin, 176 CPU threads, GPU 6 (ContrasTED distances only), `/dev/shm/dmiller-nsf` for temporary databases.
+**Compute:** robin, 176 CPU threads, GPU 6 (ContrasTED distances only), `$CONTRASTED_SHM/contrasted-nsf` for temporary databases.
 
 **Main settings**
 - Merge threshold 0.35; 0.30 and 0.40 for sensitivity.

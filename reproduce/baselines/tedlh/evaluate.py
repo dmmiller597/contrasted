@@ -3,6 +3,12 @@
 
 from __future__ import annotations
 
+import sys as _sys
+from pathlib import Path as _Path
+
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))  # repository root
+from reproduce.paths import SAN, SCRATCH  # noqa: E402  (set in .env)
+
 import argparse
 import csv
 import json
@@ -132,9 +138,9 @@ def main() -> int:
     p.add_argument(
         "--root",
         type=Path,
-        default=Path("/SAN/orengolab/functional-families/contrasted"),
+        default=Path(SAN),
     )
-    p.add_argument("--scratch", type=Path, default=Path("/scratch0/dmiller/contrasted"))
+    p.add_argument("--scratch", type=Path, default=Path(SCRATCH))
     p.add_argument("--n-replicates", type=int, default=2000)
     p.add_argument("--seed", type=int, default=20260806)
     args = p.parse_args()

@@ -3,12 +3,13 @@
 # Defaults = Table 1 tuned HPs (S20-concat val sweep winner).
 # Optional env: LR DROPOUT WEIGHT_DECAY RUN_TAG OUT_ROOT STORE
 set -euo pipefail
+_env="$(dirname "${BASH_SOURCE[0]}")/../../env.sh"; [[ -f $_env ]] && . "$_env"  # .env locations
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="${ROOT:-/SAN/orengolab/functional-families/contrasted}"
+ROOT="${ROOT:-${CONTRASTED_SAN:?}}"
 PYTHON="${PYTHON:-$ROOT/.venv/bin/python}"
-STORE="${STORE:-/scratch0/dmiller/contrasted/embeddings/cath-s100-aa3di-concat-s20s40}"
-OUT_ROOT="${OUT_ROOT:-/scratch0/dmiller/contrasted/outputs/classification_accuracy}"
+STORE="${STORE:-${CONTRASTED_SCRATCH:?}/embeddings/cath-s100-aa3di-concat-s20s40}"
+OUT_ROOT="${OUT_ROOT:-${CONTRASTED_SCRATCH:?}/outputs/classification_accuracy}"
 
 SPLIT="${1:?usage: run_one.sh S20|S40 aa|concat [gpu_id]}"
 MODALITY="${2:?usage: run_one.sh S20|S40 aa|concat [gpu_id]}"

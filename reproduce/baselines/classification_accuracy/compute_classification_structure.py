@@ -28,17 +28,16 @@ project_root = Path(__file__).resolve().parents[3]
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
-from analysis.lib._utils import (
+from reproduce.baselines.classification_accuracy.shared import (
     compute_classification_metrics,
     extract_domain_id_from_pdb_name,
     get_device,
-    load_contrasted_model,
     load_labels_dict,
 )
 
+from contrasted.data import EmbeddingStore, read_ids_txt
+from contrasted.projection import ProjectionHead, project
 from contrasted.search import VectorIndex
-from contrasted.utils import load_labels
-from analysis.lib._utils import load_pt_embeddings
 
 logging.basicConfig(
     level=logging.INFO,
@@ -47,15 +46,14 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-def load_domain_ids(list_file: Path):
-    """Load domain IDs from list file."""
-    ids = []
-    with open(list_file) as f:
-        for line in f:
-            domain_id = line.strip()
-            if domain_id:
-                ids.append(domain_id)
-    return ids
+def write_topk_tsv(path: Path, rows: list[tuple[str, int, str, float]]) -> None:
+    """Write ranked hits as query_id, rank, target_id, score (8 decimals)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        handle.write("query_id\trank\ttarget_id\tscore\n")
+        for query_id, rank, target_id, score in rows:
+            handle.write(f"{query_id}\t{rank}\t{target_id}\t{score:.8f}\n")
 
 
 def prepare_pdb_subsets(
@@ -90,8 +88,8 @@ def prepare_pdb_subsets(
     lookup_pdb_dir = work_dir / "lookup_pdbs"
 
     # Load domain IDs
-    query_ids = set(load_domain_ids(query_list))
-    lookup_ids = set(load_domain_ids(lookup_list))
+    query_ids = set(read_ids_txt(query_list))
+    lookup_ids = set(read_ids_txt(lookup_list))
 
     # Extract PDB files if not already extracted
     if not extracted_dir.exists() or len(list(extracted_dir.glob("*"))) == 0:
@@ -190,16 +188,13 @@ def run_foldseek_benchmark(
     )
 
     # Load domain IDs
-    query_ids = set(load_domain_ids(query_list))
-    lookup_ids = set(load_domain_ids(lookup_list))
+    query_ids = set(read_ids_txt(query_list))
+    lookup_ids = set(read_ids_txt(lookup_list))
     logger.info(f"Query set: {len(query_ids)} domains")
     logger.info(f"Lookup set: {len(lookup_ids)} domains")
 
     # Load labels (case-sensitive lookup)
     id_to_sf = load_labels_dict(labels_file)
-    # Also load index mappings for compatibility
-    id_to_sf_idx, idx_to_sf = load_labels(labels_file)
-    sf_to_idx = {sf: idx for idx, sf in idx_to_sf.items()}
 
     # Get PDB files from pre-prepared directories
     query_pdbs = list(query_pdb_dir.glob("*.pdb"))
@@ -462,16 +457,13 @@ def run_foldclass_benchmark(
         return None, None
 
     # Load domain IDs
-    query_ids = set(load_domain_ids(query_list))
-    lookup_ids = set(load_domain_ids(lookup_list))
+    query_ids = set(read_ids_txt(query_list))
+    lookup_ids = set(read_ids_txt(lookup_list))
     logger.info(f"Query set: {len(query_ids)} domains")
     logger.info(f"Lookup set: {len(lookup_ids)} domains")
 
     # Load labels (case-insensitive lookup)
     id_to_sf = load_labels_dict(labels_file)
-    # Also load index mappings for compatibility
-    id_to_sf_idx, idx_to_sf = load_labels(labels_file)
-    sf_to_idx = {sf: idx for idx, sf in idx_to_sf.items()}
 
     # Get PDB files from pre-prepared directories
     query_pdbs = list(query_pdb_dir.glob("*.pdb"))
@@ -599,8 +591,7 @@ def run_foldclass_benchmark(
             query_pdb_paths = [str(pdb) for pdb in query_pdbs]
             pdb_chains_list = pdb_chain_str.split(",") if pdb_chain_str else ["A"] * len(query_pdbs)
 
-            accumulated_search_results = []
-            accumulated_all_search_results = []
+            search_results = []
 
             logger.info(f"Processing {len(query_pdbs)} queries in batches of ~{batch_size}...")
 
@@ -612,7 +603,7 @@ def run_foldclass_benchmark(
                     batch_chain_str = ",".join(batch_chains)
 
                     batch_start_time = time.time()
-                    batch_results, batch_all_results = run_dbsearch(
+                    batch_results, _ = run_dbsearch(
                         inputs=batch_paths,
                         db_name=lookup_db,
                         tmp=str(search_tmp),
@@ -631,18 +622,13 @@ def run_foldclass_benchmark(
                     )
                     batch_elapsed = time.time() - batch_start_time
 
-                    accumulated_search_results.extend(batch_results)
-                    if batch_all_results:
-                        accumulated_all_search_results.extend(batch_all_results)
+                    search_results.extend(batch_results)
 
                     pbar.update(len(batch_paths))
                     pbar.set_postfix({
                         'batch_time': f'{batch_elapsed:.1f}s',
                         'avg_time': f'{batch_elapsed/len(batch_paths):.2f}s/query'
                     })
-
-            search_results = accumulated_search_results
-            all_search_results = accumulated_all_search_results
 
             search_elapsed = time.time() - search_start_time
             logger.info(f"Search completed in {search_elapsed:.1f} seconds ({search_elapsed/60:.1f} minutes)")
@@ -710,8 +696,6 @@ def run_foldclass_benchmark(
                 })
 
     if topk_output is not None:
-        from analysis.lib.s20_preds import write_topk_tsv
-
         topk_rows: list[tuple[str, int, str, float]] = []
         for query_results_dict in search_results:
             if not query_results_dict:
@@ -779,8 +763,8 @@ def run_progres_benchmark(
         return None, None
 
     # Load domain IDs
-    query_ids = load_domain_ids(query_list)
-    lookup_ids = load_domain_ids(lookup_list)
+    query_ids = read_ids_txt(query_list)
+    lookup_ids = read_ids_txt(lookup_list)
     logger.info(f"Query set: {len(query_ids)} domains")
     logger.info(f"Lookup set: {len(lookup_ids)} domains")
 
@@ -960,8 +944,6 @@ def run_progres_benchmark(
             continue
 
     if topk_output is not None:
-        from analysis.lib.s20_preds import write_topk_tsv
-
         write_topk_tsv(topk_output, topk_rows)
 
     if not results:
@@ -1004,16 +986,13 @@ def run_contrasted_benchmark(
     logger.info("="*70)
 
     # Load domain IDs
-    query_ids = set(load_domain_ids(query_list))
-    lookup_ids = set(load_domain_ids(lookup_list))
+    query_ids = set(read_ids_txt(query_list))
+    lookup_ids = set(read_ids_txt(lookup_list))
     logger.info(f"Query set: {len(query_ids)} domains")
     logger.info(f"Lookup set: {len(lookup_ids)} domains")
 
     # Load labels
     id_to_sf = load_labels_dict(labels_file)
-    # Also load index mappings for compatibility
-    id_to_sf_idx, idx_to_sf = load_labels(labels_file)
-    sf_to_idx = {sf: idx for idx, sf in idx_to_sf.items()}
 
     # Setup device
     device = get_device()
@@ -1021,38 +1000,23 @@ def run_contrasted_benchmark(
 
     # Load model with PyTorch 2.6+ compatibility
     logger.info(f"Loading model from {model_path}")
-    model = load_contrasted_model(model_path, device)
+    head = ProjectionHead.load(model_path, map_location=device)
 
     # Load embeddings
     logger.info(f"Loading embeddings from {embedding_dir}")
-    embeddings_all, _, ids, _ = load_pt_embeddings(embedding_dir)
-    id_to_idx = {domain_id: i for i, domain_id in enumerate(ids)}
-
-    lookup_indices = [id_to_idx[did] for did in lookup_ids if did in id_to_idx]
-    query_indices = [id_to_idx[did] for did in query_ids if did in id_to_idx]
+    store = EmbeddingStore.from_dir(embedding_dir)
+    lookup_indices, lookup_domain_ids, _ = store.resolve(lookup_ids)
+    query_indices, query_domain_ids, _ = store.resolve(query_ids)
 
     logger.info(f"Found {len(lookup_indices)} lookup embeddings, {len(query_indices)} query embeddings")
     if len(lookup_indices) == 0 or len(query_indices) == 0:
         logger.warning("Not enough embeddings found. Skipping Contrasted.")
         return None
 
-    def project_array(embeddings: np.ndarray, desc: str) -> np.ndarray:
-        projected_list = []
-        for start in tqdm(range(0, len(embeddings), 2048), desc=desc):
-            batch = torch.from_numpy(embeddings[start:start + 2048]).float().to(device)
-            with torch.no_grad():
-                projected = model(batch).cpu().numpy()
-            projected_list.append(projected)
-        return np.vstack(projected_list).astype(np.float32)
-
-    lookup_embeddings = project_array(
-        embeddings_all[lookup_indices],
+    lookup_embeddings = project(
+        head, store.embeddings, lookup_indices, device=device, batch_size=2048,
         desc="Projecting lookup embeddings",
-    )
-    lookup_domain_ids = [ids[i] for i in lookup_indices]
-    lookup_labels = np.array(
-        [sf_to_idx.get(id_to_sf.get(did, ""), -1) for did in lookup_domain_ids]
-    )
+    ).numpy()
 
     norms = np.linalg.norm(lookup_embeddings, axis=1, keepdims=True)
     lookup_embeddings_norm = np.divide(lookup_embeddings, norms + 1e-8)
@@ -1065,11 +1029,10 @@ def run_contrasted_benchmark(
     results = []
     n_total_queries = len(query_indices)
 
-    query_embeddings = project_array(
-        embeddings_all[query_indices],
+    query_embeddings = project(
+        head, store.embeddings, query_indices, device=device, batch_size=2048,
         desc="Projecting query embeddings",
-    )
-    query_domain_ids = [ids[i] for i in query_indices]
+    ).numpy()
 
     for query_id, query_emb in tqdm(
         zip(query_domain_ids, query_embeddings),

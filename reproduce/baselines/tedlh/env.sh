@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Shared path defaults for TEDLH-lite runs on robin/cs.
 #
-# IMPORTANT: /scratch0 is NOT shared between cs and robin. Stage downloads on
+# IMPORTANT: robin scratch is NOT shared between cs and robin. Stage downloads on
 # SAN (.cache/tedlh); optionally mirror the DB to robin scratch for I/O.
 # shellcheck disable=SC2034
+_env="$(dirname "${BASH_SOURCE[0]}")/../../env.sh"; [[ -f $_env ]] && . "$_env"  # .env locations
 
-ROOT="${ROOT:-/SAN/orengolab/functional-families/contrasted}"
+ROOT="${ROOT:-${CONTRASTED_SAN:?}}"
 # SAN-staged tools + DB (visible on both cs and robin)
 TEDLH_CACHE="${TEDLH_CACHE:-$ROOT/.cache/tedlh}"
 HHSUITE_ROOT="${HHSUITE_ROOT:-$TEDLH_CACHE/hhsuite}"
@@ -18,8 +19,8 @@ TEDLH_DB="${TEDLH_DB:-$TEDLH_DIR/tedlh_lite}"
 FULL_DIR="${FULL_DIR:-$TEDLH_CACHE/dbs/tedlh-full}"
 
 # Robin-local outputs (fall back to SAN if scratch missing)
-if [[ -d /scratch0/dmiller/contrasted ]]; then
-  SCRATCH="${SCRATCH:-/scratch0/dmiller/contrasted}"
+if [[ -n ${CONTRASTED_SCRATCH:-} && -d $CONTRASTED_SCRATCH ]]; then
+  SCRATCH="${SCRATCH:-$CONTRASTED_SCRATCH}"
 else
   SCRATCH="${SCRATCH:-$ROOT/outputs/tedlh_scratch}"
 fi

@@ -3,7 +3,7 @@ TEDLH-lite HH-suite3 probe on ContrasTED Table 1 test sets
 
 Date: 2026-08-10
 Host: robin (CPU; HH-suite AVX2 static binary)
-Repo: /SAN/orengolab/functional-families/contrasted
+Repo: $CONTRASTED_SAN
 
 NOT a fair train-gallery Table 1 baseline.
 TEDLH-lite HMMs are CATH-mapped TED profiles (one per CATH-PDB primary hub).

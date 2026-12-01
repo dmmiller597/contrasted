@@ -6,7 +6,7 @@ from typing import Callable
 
 import polars as pl
 
-from analysis.lib._utils import get_device, load_contrasted_model
+from reproduce.baselines.classification_accuracy.shared import get_device, load_contrasted_model
 from .embedding_knn import EmbeddingBenchmarkConfig, ProtTuckerModel, run_embedding_knn_benchmark
 from .mmseqs2 import run_mmseqs2_benchmark
 
