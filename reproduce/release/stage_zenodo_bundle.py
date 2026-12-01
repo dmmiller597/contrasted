@@ -228,8 +228,7 @@ def main() -> None:
     missing: list[str] = []
 
     # 1. Models
-    optional_models = ("checkpoints/cath_s20_centroids.pt",)
-    for rel in MODEL_FILES + [p for p in optional_models if (ROOT / p).is_file()]:
+    for rel in MODEL_FILES:
         src = ROOT / rel
         if not src.exists():
             missing.append(rel)

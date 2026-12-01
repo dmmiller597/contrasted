@@ -43,7 +43,6 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_argument("--index", type=Path)
     sub.add_argument("--output", type=Path, required=True)
     sub.add_argument("--labels", type=Path)
-    sub.add_argument("--method", choices=("knn", "centroid"))
     sub.add_argument("--k", type=int)
     sub.add_argument("--distance-cutoff", type=float, help="Default: 0.25.")
     sub.add_argument(

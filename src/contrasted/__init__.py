@@ -17,7 +17,6 @@ _EXPORT_MODULES = {
     "TrainConfig": "train",
     "VectorIndex": "search",
     "annotate": "annotate",
-    "as_centroid_index": "search",
     "build_aa_3di_concat_store": "concat",
     "build_index": "make_db",
     "download_assets": "data_home",

@@ -1,9 +1,9 @@
-"""Annotate protein sequences using k-NN or centroid search in a vector index.
+"""Annotate protein sequences using k-NN search in a vector index.
 
 The pipeline is a chain of composable stages:
 
 1. ``project`` -- project query embeddings through the head.
-2. ``knn_vote`` -- search the domain or centroid index for annotations.
+2. ``knn_vote`` -- search the reference index for annotations.
 3. ``attach_tmalign_scores`` -- (optional) attach TM-align structural scores.
 4. ``write_predictions_tsv`` -- atomically write the results as TSV.
 
@@ -18,7 +18,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from statistics import mean, median
-from typing import Literal
 
 import numpy as np
 import torch
@@ -40,7 +39,7 @@ from contrasted.data import (
 from contrasted.data_home import locate, registry
 from contrasted.embed import EncodeConfig, ProstT5Encoder
 from contrasted.projection import ProjectionHead, project
-from contrasted.search import VectorIndex, as_centroid_index
+from contrasted.search import VectorIndex
 from contrasted.utils import get_device, load_labels
 
 logger = logging.getLogger(__name__)
@@ -539,7 +538,6 @@ class AnnotateConfig:
     index: str | Path | None = None
     output: Path | None = None
     labels: Path | None = None
-    method: Literal["knn", "centroid"] = "knn"
     k: int = 1
     distance_cutoff: float = 0.25
     min_length_ratio: float = 0.60
@@ -618,8 +616,6 @@ def _encode_queries(cfg: AnnotateConfig, head: ProjectionHead) -> EmbeddingStore
 
 def annotate(cfg: AnnotateConfig) -> list[Prediction]:
     """Annotate one FASTA or all cached rows and optionally write a TSV."""
-    if cfg.method not in {"knn", "centroid"}:
-        raise ValueError(f"Unknown annotation method: {cfg.method}")
     if cfg.batch_size <= 0:
         raise ValueError("batch_size must be positive.")
     if cfg.input is None and cfg.embedding_dir is None:
@@ -637,10 +633,8 @@ def annotate(cfg: AnnotateConfig) -> list[Prediction]:
     if cfg.tm_align:
         from contrasted.tmalign import find_tmalign_binary
 
-        if cfg.method == "centroid" or structure_dir is None:
-            raise ValueError(
-                "TM-align requires --method knn and a structure directory."
-            )
+        if structure_dir is None:
+            raise ValueError("TM-align requires a structure directory.")
         if not structure_dir.is_dir():
             raise FileNotFoundError(f"Structure directory not found: {structure_dir}")
         tmalign_binary = str(find_tmalign_binary(cfg.tmalign_binary))
@@ -653,15 +647,8 @@ def annotate(cfg: AnnotateConfig) -> list[Prediction]:
         locate(cfg.index or registry()["default_index"], kind="Vector index"),
         device=device,
     )
-    if cfg.method == "centroid":
-        if cfg.min_length_ratio:
-            raise ValueError(
-                "Centroid lookup has no per-domain lengths, so the length filter "
-                "cannot apply. Pass --min-length-ratio 0 with --method centroid."
-            )
-        index = as_centroid_index(index)
     index.num_threads = cfg.num_threads
-    k = 1 if cfg.method == "centroid" else cfg.k
+    k = cfg.k
     ref_lengths = _index_lengths(index) if cfg.min_length_ratio else None
 
     id_to_annotation, idx_to_annotation = (

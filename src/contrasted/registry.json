@@ -20,13 +20,6 @@
       "sha256": "6a56e14a5a72682d28093726a6adb87779dc608ea6c26aa87f3702c644b7be90",
       "canonical": true,
       "note": "Projected CATH S95 reference embeddings (fp16), labels, and domain lengths."
-    },
-    "cath_s20_centroids.pt": {
-      "role": "centroid_index",
-      "split": "S20",
-      "sha256": "f7bb49ce60553ebd2b4a9f7d8baea79e84f19ca6b994cd699be92a2f85e79c49",
-      "canonical": false,
-      "note": "Legacy centroid index (use --method centroid --min-length-ratio 0)."
     }
   }
 }

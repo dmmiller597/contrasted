@@ -51,9 +51,9 @@ contrasted annotate --input domains.fasta --embedding-dir embeddings/aa3di \
 Omit `--input` to annotate every cached domain. The length gate requires
 residue counts on both sides. Query counts can come from full FASTA sequences
 or the embedding store. Use `--min-length-ratio 0` for a lookup without the
-length gate, including centroid lookup. Search computes cosine scores in
-float32 and breaks exact ties by the lowest reference row index.
-The production S95 index stores its vectors in float16.
+length gate. Search computes cosine scores in float32 and breaks exact ties
+by the lowest reference row index. The production S95 index stores its vectors
+in float16.
 
 ## Build an index or train a head
 

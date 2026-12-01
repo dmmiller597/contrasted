@@ -1,8 +1,5 @@
 """Unit tests for the annotation pipeline helpers."""
 
-from dataclasses import replace
-from pathlib import Path
-
 import pytest
 import torch
 
@@ -19,35 +16,15 @@ from contrasted.annotate import (
     summarize,
     write_predictions_tsv,
 )
-from contrasted.search import VectorIndex, as_centroid_index
+from contrasted.search import VectorIndex
 
 
-def test_run_rejects_unknown_method():
-    with pytest.raises(ValueError, match="Unknown annotation method"):
-        annotate(AnnotateConfig(method="unsupported"))
-
-
-def test_run_rejects_centroid_with_tmalign():
+def test_run_rejects_tmalign_without_structure_dir():
     with pytest.raises(
         ValueError,
-        match=r"TM-align requires --method knn",
+        match=r"TM-align requires a structure directory",
     ):
-        annotate(AnnotateConfig(method="centroid", tm_align=True, input="query.fa"))
-
-
-def test_centroid_lookup_requires_disabled_length_filter():
-    demo = Path(__file__).resolve().parents[1] / "examples/demo"
-    cfg = AnnotateConfig(
-        method="centroid",
-        embedding_dir=demo / "embeddings",
-        head=demo / "demo_head.pt",
-        index=demo / "demo_index.pt",
-        device="cpu",
-    )
-    with pytest.raises(ValueError, match="--min-length-ratio 0 with --method centroid"):
-        annotate(cfg)
-    predictions = annotate(replace(cfg, min_length_ratio=0.0))
-    assert len(predictions) == 20
+        annotate(AnnotateConfig(tm_align=True, input="query.fa"))
 
 
 def test_cli_reports_runtime_errors_without_usage(capsys):
@@ -144,76 +121,6 @@ def test_knn_vote_applies_distance_cutoff():
 
     assert predictions[0].predicted_annotation == UNKNOWN
     assert predictions[0].confidence == 0.0
-
-
-def test_centroid_index_predicts_nearest_class_mean():
-    index = VectorIndex(
-        torch.tensor(
-            [
-                [0.0, 1.0],
-                [1.0, 0.0],
-                [-1.0, 0.0],
-                [0.8, 0.2],
-            ]
-        ),
-        ids=["b0", "a0", "unlabeled", "a1"],
-        labels=["B", "A", None, "A"],
-    )
-
-    centroid_index = as_centroid_index(index)
-
-    assert len(centroid_index) == 2
-    assert centroid_index.ids == ["A", "B"]
-    assert centroid_index.labels == ["A", "B"]
-    assert centroid_index.embeddings.dtype == torch.float64
-    expected_a = index.embeddings[[1, 3]].to(torch.float64).mean(dim=0)
-    expected_a /= expected_a.norm()
-    assert torch.allclose(centroid_index.embeddings[0], expected_a)
-    assert torch.allclose(
-        centroid_index.embeddings.norm(dim=1),
-        torch.ones(2, dtype=torch.float64),
-    )
-
-    predictions = knn_vote(
-        expected_a.unsqueeze(0),
-        ["query"],
-        [],
-        centroid_index,
-        k=1,
-        distance_cutoff=0.2,
-        id_to_annotation={},
-        idx_to_annotation={},
-    )
-
-    assert predictions[0].predicted_annotation == "A"
-
-
-def test_centroid_index_respects_distance_cutoff():
-    centroid_index = as_centroid_index(
-        VectorIndex(torch.tensor([[1.0, 0.0]]), labels=["A"])
-    )
-
-    predictions = knn_vote(
-        torch.tensor([[0.0, 1.0]]),
-        ["query"],
-        [],
-        centroid_index,
-        k=1,
-        distance_cutoff=0.5,
-        id_to_annotation={},
-        idx_to_annotation={},
-    )
-
-    assert predictions[0].predicted_annotation == UNKNOWN
-    assert predictions[0].confidence == 0.0
-
-
-@pytest.mark.parametrize("labels", [None, [None, None]])
-def test_centroid_index_rejects_missing_labeled_rows(labels):
-    index = VectorIndex(torch.eye(2), labels=labels)
-
-    with pytest.raises(ValueError, match=r"requires labels|labeled row"):
-        as_centroid_index(index)
 
 
 def test_knn_vote_uses_id_to_annotation_when_no_labels():
