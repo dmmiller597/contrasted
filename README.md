@@ -63,12 +63,13 @@ file. If you already have AA and 3Di FASTAs, pass
 
 ### Reading the output (`annotations.tsv`)
 
-```tsv
-query_id	predicted_annotation	nearest_domain	distance	length_ratio
-my_domain_1	3.40.50.300	1abcA00	0.1142	0.9210
-my_domain_2	unknown	2xyzB01	0.3418	0.8850
-my_domain_3	unknown	3defC02	0.1890	0.4720
-```
+Example tab-separated output:
+
+| `query_id` | `predicted_annotation` | `nearest_domain` | `distance` | `length_ratio` |
+| --- | --- | --- | ---: | ---: |
+| `my_domain_1` | `3.40.50.300` | `1abcA00` | `0.1142` | `0.9210` |
+| `my_domain_2` | `unknown` | `2xyzB01` | `0.3418` | `0.8850` |
+| `my_domain_3` | `unknown` | `3defC02` | `0.1890` | `0.4720` |
 
 | Column | Meaning |
 | --- | --- |
