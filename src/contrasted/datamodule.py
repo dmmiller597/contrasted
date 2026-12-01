@@ -1,4 +1,4 @@
-"""Lightning datamodule and CATH hierarchy for training.
+"""Data module and CATH hierarchy for training.
 
 Annotate / make_db / embed use ``contrasted.data.EmbeddingStore``. This module
 is training-only.
@@ -10,7 +10,6 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-import lightning as L
 import numpy as np
 import torch
 from torch.utils.data import DataLoader, Dataset
@@ -20,6 +19,7 @@ from contrasted.data import (
     load_domain_ids_from_fasta,
     resolve_fasta_paths,
 )
+from contrasted.samplers import BalancedMPerClassBatchSampler
 
 logger = logging.getLogger(__name__)
 
@@ -82,37 +82,24 @@ def build_cath_hierarchy(h_codes: list[str]) -> CathHierarchy:
     if not h_codes:
         raise ValueError("h_codes must be non-empty.")
 
-    level_to_codes: dict[str, list[str]] = {"C": [], "A": [], "T": [], "H": []}
-    level_to_index: dict[str, dict[str, int]] = {
-        "C": {},
-        "A": {},
-        "T": {},
-        "H": {},
-    }
-    for h_code in h_codes:
-        for level in ("C", "A", "T", "H"):
-            code = extract_cath_level(h_code, level)
-            if code not in level_to_index[level]:
-                level_to_index[level][code] = len(level_to_codes[level])
-                level_to_codes[level].append(code)
-
-    n_h = len(h_codes)
-    h_to_level = {
-        "C": torch.empty(n_h, dtype=torch.long),
-        "A": torch.empty(n_h, dtype=torch.long),
-        "T": torch.empty(n_h, dtype=torch.long),
-        "H": torch.arange(n_h, dtype=torch.long),
-    }
-    for h_idx, h_code in enumerate(h_codes):
-        h_to_level["C"][h_idx] = level_to_index["C"][extract_cath_level(h_code, "C")]
-        h_to_level["A"][h_idx] = level_to_index["A"][extract_cath_level(h_code, "A")]
-        h_to_level["T"][h_idx] = level_to_index["T"][extract_cath_level(h_code, "T")]
+    levels = ("C", "A", "T", "H")
+    idx_to_code = {}
+    h_to_level = {}
+    for level in levels:
+        codes = [extract_cath_level(h_code, level) for h_code in h_codes]
+        vocab = tuple(dict.fromkeys(codes))
+        idx_to_code[level] = vocab
+        if level == "H":
+            h_to_level[level] = torch.arange(len(h_codes))
+        else:
+            indices = {code: i for i, code in enumerate(vocab)}
+            h_to_level[level] = torch.tensor([indices[code] for code in codes])
 
     return CathHierarchy(
-        levels=("C", "A", "T", "H"),
-        num_classes={level: len(codes) for level, codes in level_to_codes.items()},
+        levels=levels,
+        num_classes={level: len(codes) for level, codes in idx_to_code.items()},
         h_to_level=h_to_level,
-        idx_to_code={level: tuple(codes) for level, codes in level_to_codes.items()},
+        idx_to_code=idx_to_code,
     )
 
 
@@ -145,8 +132,8 @@ class EmbeddingDataset(Dataset[tuple[torch.Tensor, int]]):
         return embedding, int(self.labels[data_idx])
 
 
-class EmbeddingDataModule(L.LightningDataModule):
-    """Lightning data module backed by an ``EmbeddingStore``.
+class EmbeddingDataModule:
+    """Data module backed by an ``EmbeddingStore``.
 
     Each split (train/val/test) is defined by a FASTA file whose headers
     name domains present in ``embedding_dir``. ``test_fasta`` may be a
@@ -176,16 +163,13 @@ class EmbeddingDataModule(L.LightningDataModule):
         strict_split_checks: bool = False,
         split_expectations: str = "s20",
     ):
-        super().__init__()
-        self.save_hyperparameters()
-
         self.batch_size = batch_size
         self.num_workers = num_workers
         self._labels: np.ndarray | None = None
         self._num_classes = 0
         self._hierarchy: CathHierarchy | None = None
         self._idx_to_h_code: tuple[str, ...] = ()
-        self._train_batch_sampler = None
+        self._train_batch_sampler: BalancedMPerClassBatchSampler | None = None
 
         self.train_fasta = Path(train_fasta)
         self.val_fasta = Path(val_fasta)
@@ -233,7 +217,7 @@ class EmbeddingDataModule(L.LightningDataModule):
         return self._idx_to_h_code
 
     @property
-    def train_batch_sampler(self):
+    def train_batch_sampler(self) -> BalancedMPerClassBatchSampler | None:
         return self._train_batch_sampler
 
     def _use_train_classes(self) -> None:
@@ -335,7 +319,7 @@ class EmbeddingDataModule(L.LightningDataModule):
                 f"{label} split invariant checks failed:\n- " + "\n- ".join(errors)
             )
 
-    def setup(self, stage: str | None = None):
+    def setup(self, stage: str | None = None) -> None:
         if self.store is None:
             self._load_store()
         if self._labels is None:
@@ -347,32 +331,27 @@ class EmbeddingDataModule(L.LightningDataModule):
             self._maybe_build_train_sampler()
             self._maybe_build_knn_index()
 
-        if stage in ("test", None):
+        # Strict fit checks also need the test domains for the overlap check.
+        check_test_split = (
+            stage == "fit" and self.strict_split_checks and not self.test_datasets
+        )
+        if stage in ("test", None) or check_test_split:
             self.test_datasets = {
                 name: self._create_dataset(path)
                 for name, path in self.test_fasta_paths.items()
             }
-            # test_after_fit may call setup("test") without a prior fit setup.
-            if self.knn_index_dataset is None:
-                self._maybe_build_knn_index()
+        if stage == "test" and self.knn_index_dataset is None:
+            self._maybe_build_knn_index()
 
         if self.strict_split_checks:
-            # Load test datasets for overlap checks even during fit-only setup.
-            if stage == "fit" and not self.test_datasets:
-                self.test_datasets = {
-                    name: self._create_dataset(path)
-                    for name, path in self.test_fasta_paths.items()
-                }
             self.validate_split_invariants()
 
     def _maybe_build_train_sampler(self) -> None:
         if not self.balanced_sampler:
             self._train_batch_sampler = None
             return
-        from contrasted.samplers import BalancedMPerClassBatchSampler
-
         assert self._labels is not None
-        labels = [int(self._labels[i]) for i in self.train_dataset.indices]
+        labels = self._labels[self.train_dataset.indices]
         seed = 0 if self.sampler_seed is None else int(self.sampler_seed)
         self._train_batch_sampler = BalancedMPerClassBatchSampler(
             labels,
@@ -434,7 +413,7 @@ class EmbeddingDataModule(L.LightningDataModule):
             )
         logger.info(f"{fasta_path.name}: {len(indices)} samples")
 
-        unmapped = sum(1 for i in indices if self._labels[i] < 0)
+        unmapped = np.count_nonzero(self._labels[indices] < 0)
         if unmapped:
             raise ValueError(
                 f"{fasta_path.name}: {unmapped} domains have a superfamily "

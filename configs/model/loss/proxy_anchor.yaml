@@ -1,6 +1,0 @@
-# Proxy-Anchor with paper defaults (objective comparison only).
-_target_: contrasted.losses.ProxyAnchorLoss
-embedding_dim: ${model.projection_head.output_dim}
-num_classes: 0
-margin: 0.1
-alpha: 32.0

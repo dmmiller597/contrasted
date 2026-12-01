@@ -41,7 +41,7 @@ def find_tmalign_binary(path: str | None = None) -> Path:
 
     raise FileNotFoundError(
         "TMalign binary not found on PATH. Install TMalign or specify "
-        "tmalign_binary=<path> in the config."
+        "--tmalign-binary <path>."
     )
 
 

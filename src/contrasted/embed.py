@@ -7,7 +7,6 @@ The public API is intentionally small:
   ``{id: sequence}`` -> ``{id: (1024,) ndarray}``.
 - ``encode_fasta`` -- FASTA path(s) -> ``EmbeddingStore``.
 - ``encode_fasta_to_dir`` -- FASTA path(s) -> persisted embedding dir.
-- ``main`` -- Hydra entrypoint for ``contrasted-embed``.
 """
 
 import logging
@@ -15,20 +14,16 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
-import hydra
 import numpy as np
 import torch
-from omegaconf import DictConfig
 from tqdm import tqdm
 
-from configs import hydra_config_dir
 from contrasted.data import (
     CANONICAL_EMBEDDING_FILES,
     EmbeddingStore,
     read_fasta_sequences,
-    resolve_fasta_paths,
 )
 from contrasted.utils import get_device, load_labels, require_exists
 
@@ -38,6 +33,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 PROSTT5_MODEL = "Rostlab/ProstT5"
+PROSTT5_REVISION = "d7d097d5bf9a993ab8f68488b4681d6ca70db9e5"
+Modality = Literal["aa", "3di"]
 PROSTT5_PREFIX = "<AA2fold>"  # AA embeddings / AA→3Di
 PROSTT5_FOLD_PREFIX = "<fold2AA>"  # 3Di embeddings / 3Di→AA
 PROSTT5_DIM = 1024
@@ -61,6 +58,7 @@ class EncodeConfig:
     max_seq_len: int = 1000
     dtype: str = "float16"  # storage dtype for saved embeddings
     device: torch.device | None = None
+    revision: str | None = PROSTT5_REVISION
     local_files_only: bool = False  # do not download from Hugging Face
 
 
@@ -175,6 +173,7 @@ class ProstT5Encoder:
         logger.info(f"Loading ProstT5 from: {self.config.model_name}")
         model = T5EncoderModel.from_pretrained(
             self.config.model_name,
+            revision=self.config.revision,
             local_files_only=self.config.local_files_only,
         ).to(self._device)
         model.eval()
@@ -185,6 +184,7 @@ class ProstT5Encoder:
         self._tokenizer = T5Tokenizer.from_pretrained(
             self.config.model_name,
             do_lower_case=False,
+            revision=self.config.revision,
             local_files_only=self.config.local_files_only,
         )
 
@@ -307,6 +307,7 @@ def encode_fasta(
     encoder: ProstT5Encoder | None = None,
     config: EncodeConfig | None = None,
     labels_path: str | Path | None = None,
+    modality: Modality = "aa",
 ) -> EmbeddingStore:
     """Encode one or more FASTA files and return an ``EmbeddingStore``.
 
@@ -322,7 +323,7 @@ def encode_fasta(
     owned = encoder is None
     enc = encoder or ProstT5Encoder(config or EncodeConfig())
     try:
-        vectors = enc.encode(sequences)
+        vectors = enc.encode(sequences, modality=modality)
     finally:
         if owned:
             enc.close()
@@ -356,6 +357,8 @@ def encode_fasta(
         labels=labels_arr,
         id_to_idx={did: i for i, did in enumerate(ids)},
         idx_to_label=idx_to_label,
+        lengths=np.asarray([len(sequences[did]) for did in ids], dtype=np.int64),
+        metadata={"modality": modality},
     )
 
 
@@ -366,6 +369,7 @@ def encode_fasta_to_dir(
     encoder: ProstT5Encoder | None = None,
     config: EncodeConfig | None = None,
     labels_path: str | Path | None = None,
+    modality: Modality = "aa",
     overwrite: bool = False,
 ) -> Path:
     """Encode FASTA(s) and persist the 4-file embedding directory.
@@ -375,64 +379,19 @@ def encode_fasta_to_dir(
     store raises ``FileExistsError``.
     """
     output_dir = Path(output_dir)
-    if overwrite and output_dir.is_dir():
-        for name in CANONICAL_EMBEDDING_FILES:
-            (output_dir / name).unlink(missing_ok=True)
-
-    store = encode_fasta(fasta, encoder=encoder, config=config, labels_path=labels_path)
-    source = ",".join(str(p) for p in _normalize_fasta_paths(fasta))
-    return store.save(output_dir, source=source)
-
-
-# ---------------------------------------------------------------------------
-# Hydra entrypoint: contrasted-embed
-# ---------------------------------------------------------------------------
-
-
-def build_encode_config(cfg: DictConfig | None) -> EncodeConfig:
-    """Translate a Hydra ``embed:`` block (or ``None``) into an ``EncodeConfig``."""
-    if cfg is None:
-        return EncodeConfig()
-    return EncodeConfig(
-        model_name=str(cfg.get("model_name", PROSTT5_MODEL)),
-        half=bool(cfg.get("half", True)),
-        max_residues=int(cfg.get("max_residues", 4000)),
-        max_batch=int(cfg.get("max_batch", 100)),
-        max_seq_len=int(cfg.get("max_seq_len", 1000)),
-        dtype=str(cfg.get("dtype", "float16")),
-        device=torch.device(dev_str) if (dev_str := cfg.get("device")) else None,
-        local_files_only=bool(cfg.get("local_files_only", False)),
-    )
-
-
-def run(cfg: DictConfig) -> None:
-    """Encode FASTA(s) to an embedding directory (Hydra config)."""
-    input_path = Path(cfg.input)
-    output_dir = Path(cfg.output_dir)
-    labels_path = Path(cfg.labels) if cfg.get("labels") else None
-
-    require_exists(input_path, "Input")
-    if labels_path is not None:
-        require_exists(labels_path, "Labels file")
-
-    fasta_paths = list(resolve_fasta_paths(input_path).values())
-    if not fasta_paths:
-        raise FileNotFoundError(f"No FASTA files in: {input_path}")
-
-    out = encode_fasta_to_dir(
-        fasta_paths,
-        output_dir,
-        config=build_encode_config(cfg),
+    existing = [
+        name for name in CANONICAL_EMBEDDING_FILES if (output_dir / name).exists()
+    ]
+    if existing and not overwrite:
+        raise FileExistsError(f"{output_dir} already contains {existing}")
+    store = encode_fasta(
+        fasta,
+        encoder=encoder,
+        config=config,
         labels_path=labels_path,
-        overwrite=bool(cfg.get("overwrite", False)),
+        modality=modality,
     )
-    logger.info(f"Wrote embedding directory: {out}")
-
-
-@hydra.main(version_base=None, config_path=hydra_config_dir(), config_name="embed")
-def main(cfg: DictConfig) -> None:  # pragma: no cover - CLI wrapper
-    run(cfg)
-
-
-if __name__ == "__main__":
-    main()
+    for name in existing:
+        (output_dir / name).unlink()
+    source = ",".join(str(p) for p in _normalize_fasta_paths(fasta))
+    return store.save(output_dir, source=source, extra_metadata=store.metadata)

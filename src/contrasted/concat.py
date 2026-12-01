@@ -54,24 +54,25 @@ def normalize_foldseek_3di_id(
     without_pdb_then_chain = (
         without_pdb.rsplit("_", 1)[0] if "_" in without_pdb else without_pdb
     )
-    candidates = list(
-        dict.fromkeys(
-            [
-                header,
-                without_chain,
-                header.removesuffix(".pdb"),
-                without_chain.removesuffix(".pdb"),
-                without_pdb_then_chain,
-            ]
-        )
-    )
-
     if known_ids is not None:
-        for candidate in candidates:
+        for candidate in (
+            header,
+            without_chain,
+            without_pdb,
+            without_chain.removesuffix(".pdb"),
+            without_pdb_then_chain,
+        ):
             if candidate in known_ids:
                 return candidate
-
     return without_chain.removesuffix(".pdb")
+
+
+def read_3di_sequences(path: Path, known_ids: Collection[str]) -> dict[str, str]:
+    """Read 3Di strings keyed by the matching AA domain ID."""
+    return {
+        normalize_foldseek_3di_id(header, known_ids): sequence
+        for header, sequence in read_fasta_sequences(path).items()
+    }
 
 
 def resolve_foldseek(explicit: Path | None = None) -> Path:
@@ -128,12 +129,8 @@ def extract_3di_from_pdbs(
     raw_fa = work_dir / "3di_raw.fasta"
     subprocess.run([str(foldseek), "convert2fasta", str(ss), str(raw_fa)], check=True)
 
-    known_ids = set(domain_ids)
-    out: dict[str, str] = {}
-    for header, seq in read_fasta_sequences(raw_fa).items():
-        domain_id = normalize_foldseek_3di_id(header, known_ids)
-        out[domain_id] = seq.lower()
-    return out
+    sequences = read_3di_sequences(raw_fa, set(domain_ids))
+    return {did: seq.lower() for did, seq in sequences.items()}
 
 
 def concat_aa_di_rows(
@@ -194,8 +191,6 @@ def build_aa_3di_concat_store(request: ConcatStoreRequest) -> EmbeddingStore:
                 )
             foldseek = resolve_foldseek(request.foldseek)
             work = request.foldseek_work_dir or (output_dir / "_foldseek_work")
-            if work.exists():
-                shutil.rmtree(work)
             extracted = extract_3di_from_pdbs(
                 foldseek=foldseek,
                 pdb_dir=Path(request.pdb_dir),
@@ -234,134 +229,42 @@ def build_aa_3di_concat_store(request: ConcatStoreRequest) -> EmbeddingStore:
     if di_mat is None:
         raise RuntimeError("no 3Di embeddings available")
 
-    aa_rows = np.stack(
-        [np.asarray(aa.embeddings[aa.id_to_idx[d]], dtype=np.float16) for d in kept],
-        axis=0,
-    )
-    di_rows = np.stack(
-        [np.asarray(di_mat[di_index[d]], dtype=np.float16) for d in kept],
-        axis=0,
-    )
-    concat = concat_aa_di_rows(aa_rows, di_rows)
-    labels = (
-        np.asarray(
-            [int(aa.labels[aa.id_to_idx[d]]) for d in kept],
-            dtype=np.int64,
-        )
-        if aa.labels is not None
-        else None
-    )
+    if not kept:
+        raise ValueError("No domain IDs requested")
+    aa_indices = [aa.id_to_idx[d] for d in kept]
+    di_indices = [di_index[d] for d in kept]
+    # Gather into the final fp16 matrix in blocks. At CATH/TED scale each
+    # modality may itself be a multi-GB memory map.
+    if di_mat.ndim != 2 or aa.embeddings.ndim != 2:
+        raise ValueError("aa_rows and di_rows must be 2-D")
+    di_dim = di_mat.shape[1]
+    concat = np.empty((len(kept), aa.dim + di_dim), dtype=np.float16)
+    for start in range(0, len(kept), 4096):
+        block = slice(start, start + 4096)
+        concat[block, : aa.dim] = aa.embeddings[aa_indices[block]]
+        concat[block, aa.dim :] = di_mat[di_indices[block]]
 
     store = EmbeddingStore(
         embeddings=concat,
         ids=kept,
-        labels=labels,
+        labels=aa.labels[aa_indices] if aa.labels is not None else None,
         id_to_idx={d: i for i, d in enumerate(kept)},
         idx_to_label=aa.idx_to_label,
+        lengths=aa.lengths[aa_indices] if aa.lengths is not None else None,
     )
     if output_dir.exists() and request.overwrite:
         for name in CANONICAL_EMBEDDING_FILES:
             (output_dir / name).unlink(missing_ok=True)
-    output_dir.mkdir(parents=True, exist_ok=True)
     store.save(
         output_dir,
         source=request.source,
         extra_metadata={
             "modality": "aa_3di_concat",
-            "aa_dim": int(aa_rows.shape[1]),
-            "di_dim": int(di_rows.shape[1]),
+            "aa_dim": aa.dim,
+            "di_dim": di_dim,
             "n_requested": len(needed),
             "n_kept": len(kept),
         },
     )
     logger.info("Wrote %s shape=%s", output_dir, concat.shape)
     return store
-
-
-def _load_id_list(path: Path) -> list[str]:
-    return [line.strip() for line in path.read_text().splitlines() if line.strip()]
-
-
-def main(argv: list[str] | None = None) -> None:
-    """CLI for ``contrasted-build-concat-store``."""
-    import argparse
-
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s",
-        datefmt="%H:%M:%S",
-    )
-    p = argparse.ArgumentParser(
-        description="Build a 2048-d AA∥3Di ProstT5 embedding store.",
-    )
-    p.add_argument("--aa-store", type=Path, required=True)
-    p.add_argument("--output-dir", type=Path, required=True)
-    p.add_argument(
-        "--domain-ids",
-        type=Path,
-        help="Optional id list. Default: every id in the AA store",
-    )
-    p.add_argument(
-        "--split-fastas",
-        type=Path,
-        nargs="+",
-        help="Optional FASTA files whose ids subset the AA store",
-    )
-    p.add_argument("--di-cache-npy", type=Path, default=None)
-    p.add_argument("--di-cache-ids", type=Path, default=None)
-    p.add_argument("--di-fasta", type=Path, default=None)
-    p.add_argument("--pdb-dir", type=Path, default=None)
-    p.add_argument("--foldseek", type=Path, default=None)
-    p.add_argument("--foldseek-threads", type=int, default=16)
-    p.add_argument("--model-name", default="Rostlab/ProstT5")
-    p.add_argument("--overwrite", action="store_true")
-    args = p.parse_args(argv)
-
-    domain_ids: list[str] = []
-    seen: set[str] = set()
-    if args.domain_ids is not None:
-        for did in _load_id_list(args.domain_ids):
-            if did not in seen:
-                seen.add(did)
-                domain_ids.append(did)
-    if args.split_fastas:
-        for fasta in args.split_fastas:
-            for did in read_fasta_sequences(fasta):
-                if did not in seen:
-                    seen.add(did)
-                    domain_ids.append(did)
-    if not domain_ids:
-        aa = EmbeddingStore.from_dir(args.aa_store, require_labels=False)
-        domain_ids = list(aa.ids)
-
-    di_embeddings = None
-    di_ids = None
-    if args.di_cache_npy is not None:
-        if args.di_cache_ids is None:
-            p.error("--di-cache-ids required with --di-cache-npy")
-        di_embeddings = np.load(args.di_cache_npy, mmap_mode="r")
-        di_ids = _load_id_list(args.di_cache_ids)
-
-    di_sequences = None
-    if args.di_fasta is not None:
-        di_sequences = read_fasta_sequences(args.di_fasta)
-
-    build_aa_3di_concat_store(
-        ConcatStoreRequest(
-            aa_store=args.aa_store,
-            output_dir=args.output_dir,
-            domain_ids=domain_ids,
-            di_embeddings=di_embeddings,
-            di_ids=di_ids,
-            di_sequences=di_sequences,
-            pdb_dir=args.pdb_dir,
-            foldseek=args.foldseek,
-            foldseek_threads=args.foldseek_threads,
-            encode_config=EncodeConfig(model_name=args.model_name, half=True),
-            overwrite=bool(args.overwrite),
-        )
-    )
-
-
-if __name__ == "__main__":
-    main()

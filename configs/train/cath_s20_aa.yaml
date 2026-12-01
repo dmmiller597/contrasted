@@ -1,21 +1,20 @@
-# @package _global_
-# CATH S20, Center-Contrastive on AA (1024-d) ProstT5 embeddings, CATH training domains only.
-# Control for the NatComms Table 1 row "ContrasTED-AA, CATH only". Same recipe as
-# cath_s20_aa3di.yaml; the store is the AA slice of the local S100 concat store.
-defaults:
-  - /train
-  - _self_
-
 seed: 40
-loss_name: ccl_aa_s20
+output_dir: outputs/train/cath_s20_aa
+device: auto
+max_epochs: 80
+precision: fp32
+deterministic: false
+controlled_init: true
 test_after_fit: true
-
-datamodule:
+patience: 15
+min_delta: 0.001
+gradient_clip: 1.0
+data:
   train_fasta: data/cath_s20_split/train.fasta
   val_fasta: data/cath_s20_split/val.fasta
   test_fasta: data/cath_s20_split/test.fasta
   knn_index_fasta: data/cath_s20_split/train.fasta
-  embedding_dir: outputs/natcomms_figures_2026-10-29/ws_h_submission/h5_review/store_aa_cath_s100
+  embedding_dir: data/embeddings/cath-s100-aa-s20
   batch_size: 1024
   num_workers: 0
   balanced_sampler: true
@@ -23,47 +22,19 @@ datamodule:
   batches_per_epoch: 112
   strict_split_checks: true
   split_expectations: s20
-
 model:
-  learning_rate: 0.012
-  weight_decay: 1.0e-4
+  input_dim: 1024
+  hidden_dim: 512
+  output_dim: 128
+  dropout: 0.1
+loss:
+  name: ccl
+  scale: 32.0
+  margin: 0.3
+  lambda_: 1.0
+  label_smoothing: 0.1
+optimizer:
+  lr: 0.012
+  weight_decay: 0.0001
   warmup_epochs: 10
-  min_lr: 1.0e-6
-  projection_head:
-    input_dim: 1024
-    hidden_dim: 512
-    output_dim: 128
-    dropout: 0.1
-
-trainer:
-  max_epochs: 80
-  accelerator: mps
-  devices: 1
-  precision: 32-true
-  gradient_clip_val: 1.0
-  deterministic: false
-  use_distributed_sampler: false
-  default_root_dir: ${hydra:run.dir}
-
-callbacks:
-  - _target_: lightning.pytorch.callbacks.ModelCheckpoint
-    monitor: val/knn_accuracy
-    mode: max
-    save_top_k: 1
-    filename: "best-{epoch}"
-    dirpath: ${hydra:run.dir}/checkpoints
-  - _target_: lightning.pytorch.callbacks.EarlyStopping
-    monitor: val/knn_accuracy
-    mode: max
-    patience: 15
-    min_delta: 0.001
-  - _target_: lightning.pytorch.callbacks.LearningRateMonitor
-  - _target_: contrasted.callbacks.KNNEvaluationCallback
-  - _target_: contrasted.callbacks.HeadExportCallback
-  - _target_: contrasted.callbacks.SetEpochCallback
-
-hydra:
-  run:
-    dir: outputs/train/${loss_name}/seed_${seed}/${now:%Y-%m-%d_%H-%M-%S}
-  job:
-    chdir: false
+  min_lr: 1.0e-06

@@ -59,8 +59,6 @@ class BalancedMPerClassBatchSampler(Sampler[list[int]]):
             cid: np.asarray(indices, dtype=np.int64)
             for cid, indices in class_to_indices.items()
         }
-        if not self._class_ids:
-            raise ValueError("No classes found in labels.")
 
     def set_epoch(self, epoch: int) -> None:
         """Set the epoch so each epoch has a deterministic but different schedule."""
@@ -79,11 +77,12 @@ class BalancedMPerClassBatchSampler(Sampler[list[int]]):
 
     def _sample_batch(self) -> list[int]:
         selected: list[int] = []
-        used_classes: set[int] = set()
+        # Keep the surviving classes in sorted order so each RNG draw selects
+        # the same class as in the frozen training schedule.
+        available = self._class_ids.copy()
 
         while len(selected) < self.batch_size:
             remaining = self.batch_size - len(selected)
-            available = [c for c in self._class_ids if c not in used_classes]
             if not available:
                 raise RuntimeError(
                     "Cannot fill batch without reuse: fewer eligible classes "
@@ -93,22 +92,16 @@ class BalancedMPerClassBatchSampler(Sampler[list[int]]):
             choice_idx = int(
                 torch.randint(len(available), (1,), generator=self._generator).item()
             )
-            class_id = available[choice_idx]
-            used_classes.add(class_id)
+            class_id = available.pop(choice_idx)
 
             members = self._class_to_indices[class_id]
-            if len(members) == 1:
-                take = 1
-            elif remaining == 1:
-                take = 1
-            else:
-                take = min(self.m_per_class, len(members), remaining)
+            take = min(self.m_per_class, len(members), remaining)
 
             if take == len(members):
                 chosen = members.tolist()
             else:
-                perm = torch.randperm(len(members), generator=self._generator).tolist()
-                chosen = members[perm[:take]].tolist()
+                perm = torch.randperm(len(members), generator=self._generator)
+                chosen = members[perm[:take].numpy()].tolist()
             selected.extend(chosen)
 
         return selected

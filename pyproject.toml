@@ -18,10 +18,8 @@ keywords = [
 dependencies = [
     "torch>=2.0,<2.3; sys_platform == 'darwin' and platform_machine == 'x86_64'",
     "torch>=2.6,<2.7; sys_platform != 'darwin' or platform_machine != 'x86_64'",
-    "lightning>=2.6",
     "numpy>=1.20,<2",
-    "hydra-core>=1.3",
-    "omegaconf>=2.3",
+    "pyyaml>=6",
     "tqdm>=4.60",
     # ProstT5 encoder (FASTA -> contrasted annotations runs end-to-end)
     "transformers>=4.40,<5",
@@ -35,17 +33,23 @@ Repository = "https://github.com/dmmiller597/contrasted"
 Issues = "https://github.com/dmmiller597/contrasted/issues"
 
 [project.scripts]
-contrasted-train = "contrasted.train:main"
-contrasted-embed = "contrasted.embed:main"
-contrasted-make-db = "contrasted.make_db:main"
-contrasted-annotate = "contrasted.annotate:main"
-contrasted-build-concat-store = "contrasted.concat:main"
+contrasted = "contrasted.cli:main"
 
 [dependency-groups]
 dev = [
     "pytest>=8.0",
     "ruff>=0.9",
     "ty",
+]
+
+reproduce = [
+    "matplotlib>=3.8",
+    "pandas>=2",
+    "pillow",
+    "polars>=1",
+    "pyarrow>=14,<26",  # 26 requires NumPy 2; the package pins numpy<2
+    "scikit-learn",
+    "scipy",
 ]
 
 [build-system]
@@ -55,32 +59,16 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/contrasted"]
 
-# Public Hydra recipes copied into the wheel for hydra_config_dir().
-[tool.hatch.build.targets.wheel.force-include]
-"configs/__init__.py" = "configs/__init__.py"
-"configs/annotate.yaml" = "configs/annotate.yaml"
-"configs/embed.yaml" = "configs/embed.yaml"
-"configs/make_db.yaml" = "configs/make_db.yaml"
-"configs/train.yaml" = "configs/train.yaml"
-"configs/train/__init__.py" = "configs/train/__init__.py"
-"configs/train/cath_s20_aa3di.yaml" = "configs/train/cath_s20_aa3di.yaml"
-"configs/logger/csv.yaml" = "configs/logger/csv.yaml"
-"configs/model/loss/ccl.yaml" = "configs/model/loss/ccl.yaml"
-
-# Method-only sdist. Lab recipes with host paths must not ship.
 [tool.hatch.build.targets.sdist]
 only-include = [
   "src/contrasted",
   "configs",
+  "examples",
   "tests",
   "pyproject.toml",
   "README.md",
   "LICENSE",
   "contrasted-logo.png",
-]
-exclude = [
-  "configs/train/cath_ted_s20_*.yaml",
-  "configs/train/held_out_superfamilies_*.yaml",
 ]
 
 [tool.ruff]
@@ -99,7 +87,7 @@ exclude = [
 select = ["E", "F", "W", "B", "I", "UP", "RUF"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["configs", "contrasted"]
+known-first-party = ["contrasted"]
 
 [tool.ty.environment]
 python-version = "3.11"

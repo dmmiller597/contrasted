@@ -69,7 +69,7 @@ def apply_controlled_initialization(
     *,
     seed: int,
 ) -> dict[str, str]:
-    """Initialize projection head and CCL centers on independent streams."""
+    """Initialize the head and any trainable proxy bank on independent streams."""
     seeds = component_seeds(seed)
     hashes: dict[str, str] = {}
 
@@ -77,7 +77,7 @@ def apply_controlled_initialization(
     hashes["projection_head"] = init_projection_head(head, seed=seeds["head"])
 
     loss = model.get_submodule("loss")
-    centers = getattr(loss, "centers", None)
+    centers = getattr(loss, "centers", getattr(loss, "proxies", None))
     if isinstance(centers, nn.Parameter):
         hashes["proxy_h"] = init_unit_parameter(centers, seed=seeds["proxy_h"])
 

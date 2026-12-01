@@ -6,6 +6,7 @@ use this module.
 
 import json
 import logging
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -21,6 +22,7 @@ CANONICAL_EMBEDDING_FILES = (
     "labels.npy",
     "ids.txt",
     "metadata.json",
+    "lengths.npy",
 )
 
 
@@ -195,6 +197,7 @@ class EmbeddingStore:
     - ``ids.txt``: one ID per line
     - ``metadata.json``: at minimum ``dims``/``count``/``dtype``
     - ``labels.npy`` (optional): ``(N,)`` int64 class indices
+    - ``lengths.npy`` (optional): ``(N,)`` residue counts
 
     The ``ids.txt`` line order is authoritative: row ``i`` of ``embeddings.npy``
     is domain ``ids[i]``, so the ID -> row mapping is rebuilt from ``ids.txt``.
@@ -207,6 +210,8 @@ class EmbeddingStore:
     idx_to_label: dict[int, str] | None = None
     embedding_dir: Path | None = field(default=None, compare=False)
     metadata: dict[str, object] = field(default_factory=dict, compare=False)
+
+    lengths: np.ndarray | None = field(default=None, compare=False)
 
     @classmethod
     def from_dir(
@@ -231,7 +236,7 @@ class EmbeddingStore:
         with open(metadata_path) as f:
             metadata = json.load(f)
 
-        embeddings = np.load(embeddings_path, mmap_mode="r")
+        embeddings = np.load(embeddings_path, mmap_mode="c")
 
         for key, actual, cast in [
             ("dtype", embeddings.dtype, np.dtype),
@@ -261,6 +266,20 @@ class EmbeddingStore:
         elif require_labels:
             raise FileNotFoundError(f"Missing labels.npy in {path}")
 
+        lengths_path = path / "lengths.npy"
+        raw_lengths = (
+            np.load(lengths_path) if lengths_path.exists() else metadata.get("lengths")
+        )
+        if isinstance(raw_lengths, dict):
+            raw_lengths = [raw_lengths.get(did, 0) for did in ids]
+        lengths = None
+        if raw_lengths is not None:
+            lengths = np.asarray(raw_lengths, dtype=np.int64)
+            if lengths.shape != (len(ids),) or np.any(lengths < 0):
+                raise ValueError(
+                    "Store lengths must contain one nonnegative count per ID."
+                )
+
         idx_to_label = _load_idx_to_label(path, metadata)
 
         return cls(
@@ -271,6 +290,7 @@ class EmbeddingStore:
             idx_to_label=idx_to_label,
             embedding_dir=path,
             metadata=metadata,
+            lengths=lengths,
         )
 
     @property
@@ -281,7 +301,9 @@ class EmbeddingStore:
     def num_classes(self) -> int:
         return len(self.idx_to_label) if self.idx_to_label else 0
 
-    def resolve(self, domain_ids: list[str]) -> tuple[list[int], list[str], list[str]]:
+    def resolve(
+        self, domain_ids: Iterable[str]
+    ) -> tuple[list[int], list[str], list[str]]:
         """Map domain IDs to embedding-row indices.
 
         Returns ``(found_indices, found_ids, missing_ids)`` in the same
@@ -296,13 +318,23 @@ class EmbeddingStore:
                 missing_ids.append(d)
         return found_idx, found_ids, missing_ids
 
+    def residue_lengths(
+        self, ids: list[str], rows: Sequence[int], fasta_lengths: dict[str, int]
+    ) -> list[int]:
+        """Use FASTA residue counts first, then cached counts for header-only IDs."""
+        return [
+            fasta_lengths.get(did, 0)
+            or (int(self.lengths[row]) if self.lengths is not None else 0)
+            for did, row in zip(ids, rows, strict=True)
+        ]
+
     def get_batch(
         self, domain_ids: list[str]
     ) -> tuple[torch.Tensor, list[str], list[str]]:
         """Fetch embeddings for ``domain_ids`` as a ``(M, D)`` float tensor."""
         found_idx, found_ids, missing_ids = self.resolve(domain_ids)
         batch = (
-            torch.from_numpy(np.array(self.embeddings[found_idx], copy=True)).float()
+            torch.from_numpy(self.embeddings[found_idx]).float()
             if found_idx
             else torch.empty(0, self.dim)
         )
@@ -315,7 +347,7 @@ class EmbeddingStore:
         source: str | None = None,
         extra_metadata: dict | None = None,
     ) -> Path:
-        """Write the canonical 4-file layout to ``path``.
+        """Write the canonical store layout to ``path``.
 
         Writes are atomic per-file: each file is staged as ``<name>.tmp`` in
         the target directory and renamed on success. ``path`` must not
@@ -341,6 +373,9 @@ class EmbeddingStore:
 
         embeddings = np.ascontiguousarray(self.embeddings)
         _atomic("embeddings.npy", lambda p: _save_npy(p, embeddings))
+
+        if self.lengths is not None:
+            _atomic("lengths.npy", lambda p: _save_npy(p, self.lengths))
 
         if self.labels is not None:
             _atomic("labels.npy", lambda p: _save_npy(p, np.asarray(self.labels)))
@@ -387,8 +422,8 @@ def resolve_store(
     if embedding_dir is None or not str(embedding_dir).strip():
         raise ValueError(
             "embedding_dir is required. Pass a store built by "
-            "contrasted-build-concat-store (2048-d AA∥3Di) or "
-            "contrasted-embed (1024-d AA)."
+            "contrasted concat (2048-d AA∥3Di) or "
+            "contrasted embed (1024-d AA)."
         )
 
     path = Path(embedding_dir)
@@ -401,7 +436,7 @@ def resolve_store(
         )
     raise FileNotFoundError(
         f"Embedding store not found at {path}. Build one with "
-        "contrasted-build-concat-store (2048-d AA∥3Di) or contrasted-embed "
+        "contrasted concat (2048-d AA∥3Di) or contrasted embed "
         "(1024-d AA)."
     )
 
@@ -419,7 +454,7 @@ def validate_store_for_projection_head(
         raise ValueError(
             f"Projection head input_dim 2048 requires an aa_3di_concat store, "
             f"but metadata modality is {modality!r}. Build the store with "
-            "contrasted-build-concat-store."
+            "contrasted concat."
         )
 
 

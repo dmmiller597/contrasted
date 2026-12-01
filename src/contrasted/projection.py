@@ -1,12 +1,7 @@
-"""Projection head and batched inference for ContrasTED.
-
-Annotate and make_db import from here. The Lightning training module lives in
-``contrasted.model``.
-"""
+"""Projection head and batched inference for ContrasTED."""
 
 from __future__ import annotations
 
-import logging
 import pickle
 from collections.abc import Sequence
 from pathlib import Path
@@ -16,8 +11,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from tqdm import tqdm
-
-logger = logging.getLogger(__name__)
 
 _HEAD_FORMAT = "contrasted_projection_head_v1"
 
@@ -71,23 +64,25 @@ class ProjectionHead(nn.Module):
         path: str | Path,
         *,
         map_location: str | torch.device = "cpu",
+        allow_unsafe_legacy_ckpt: bool = False,
     ) -> ProjectionHead:
         """Load a head from a native artifact or a Lightning checkpoint.
 
         Native artifacts (written by :meth:`save`) carry the head dims directly.
         Lightning ``.ckpt`` files are detected by the presence of
         ``projection_head.net.*`` keys in their ``state_dict``; dims are
-        recovered from the linear weight shapes.
+        recovered from the linear weight shapes. Only set
+        ``allow_unsafe_legacy_ckpt`` for a trusted legacy checkpoint.
         """
         try:
             blob = torch.load(path, map_location=map_location, weights_only=True)
         except (pickle.UnpicklingError, TypeError) as error:
-            logger.warning(
-                "Weights-only loading failed for %s; retrying with "
-                "weights_only=False for Lightning checkpoint compatibility: %s",
-                path,
-                error,
-            )
+            if not allow_unsafe_legacy_ckpt or Path(path).suffix != ".ckpt":
+                raise ValueError(
+                    f"Could not load {path} with weights_only=True. Export a "
+                    "standalone head with ProjectionHead.save(). For a legacy .ckpt, "
+                    "load once with allow_unsafe_legacy_ckpt=True before exporting."
+                ) from error
             blob = torch.load(path, map_location=map_location, weights_only=False)
         if isinstance(blob, dict) and blob.get("format") == _HEAD_FORMAT:
             head = cls(
@@ -98,7 +93,7 @@ class ProjectionHead(nn.Module):
             )
             head.load_state_dict(blob["state_dict"])
             head.eval()
-            return head
+            return head.to(map_location)
 
         state_dict = blob.get("state_dict") if isinstance(blob, dict) else None
         if not isinstance(state_dict, dict):
@@ -135,18 +130,18 @@ class ProjectionHead(nn.Module):
         )
         head.load_state_dict(head_state)
         head.eval()
-        return head
+        return head.to(map_location)
 
 
 @torch.inference_mode()
 def project(
     head: nn.Module,
     embeddings: np.ndarray | torch.Tensor,
-    indices: Sequence[int] | None = None,
+    indices: Sequence[int] | np.ndarray | slice | None = None,
     *,
     device: torch.device | str = "cpu",
     batch_size: int = 4096,
-    desc: str = "Projecting",
+    desc: str | None = "Projecting",
 ) -> torch.Tensor:
     """Run ``head`` over rows of ``embeddings`` (default: all rows) in chunks.
 
@@ -160,20 +155,40 @@ def project(
             raise ValueError(
                 f"Embedding store width {store_dim} does not match projection "
                 f"head input_dim {input_dim}. A 2048-d head needs an AA∥3Di "
-                f"store from contrasted-build-concat-store; AA-only ProstT5 "
+                f"store from contrasted concat; AA-only ProstT5 "
                 f"stores are 1024-d."
             )
 
-    rows: Sequence[int] = range(len(embeddings)) if indices is None else indices
-    n = len(rows)
-    if n == 0:
-        return torch.empty(0, getattr(head, "output_dim", 0))
+    if batch_size <= 0:
+        raise ValueError("batch_size must be positive.")
+    if isinstance(indices, slice):
+        rows = range(*indices.indices(len(embeddings)))
+    else:
+        rows = range(len(embeddings)) if indices is None else indices
 
-    chunks: list[torch.Tensor] = []
-    for i in tqdm(range(0, n, batch_size), desc=desc, leave=False):
-        sl = rows[i : i + batch_size]
-        batch = embeddings[sl]
+    n = len(rows)
+    result: torch.Tensor | None = None
+    for start in tqdm(
+        range(0, n, batch_size), desc=desc, leave=False, disable=desc is None
+    ):
+        selection = rows[start : start + batch_size]
+        if isinstance(selection, range) and selection.step == 1:
+            selection = slice(selection.start, selection.stop)
+        elif indices is not None:
+            array = np.asarray(selection, dtype=np.int64)
+            first = int(array[0])
+            if first >= 0 and np.all(np.diff(array) == 1):
+                selection = slice(first, first + len(array))
+            else:
+                selection = array
+        batch = embeddings[selection]
         if isinstance(batch, np.ndarray):
-            batch = torch.from_numpy(np.ascontiguousarray(batch))
-        chunks.append(head(batch.float().to(device)).cpu())
-    return torch.cat(chunks, dim=0)
+            # Conversion from fp16 also gives PyTorch writable batch storage.
+            batch = torch.from_numpy(np.asarray(batch, dtype=np.float32, order="C"))
+        projected = head(batch.to(device=device, dtype=torch.float32)).cpu()
+        if result is None:
+            result = projected.new_empty((n, projected.shape[1]))
+        result[start : start + len(projected)] = projected
+    if result is None:
+        return torch.empty(0, getattr(head, "output_dim", 0))
+    return result

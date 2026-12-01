@@ -3,7 +3,7 @@
 Weights are not in the wheel. The usual scientific-Python layout applies:
 ``get_data_home()`` is ``$CONTRASTED_DATA_DIR`` or ``~/.cache/contrasted``,
 and a packaged registry names the expected files and hashes. ``locate()``
-turns a Hydra filename into a path in that directory.
+turns an artifact filename into a path in that directory.
 """
 
 from __future__ import annotations
@@ -11,10 +11,16 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tempfile
+from collections.abc import Sequence
 from functools import lru_cache
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, urlsplit
+from urllib.request import urlopen
+
+from tqdm import tqdm
 
 DATA_HOME_ENV = "CONTRASTED_DATA_DIR"
 _DEFAULT_DATA_HOME = Path.home() / ".cache" / "contrasted"
@@ -90,11 +96,11 @@ def _missing_message(path: Path, *, kind: str) -> str:
     ]
     url = registry().get("zenodo_url")
     if url:
-        lines.append(f"Download the user bundle from {url}.")
+        lines.append(f"Run contrasted download to fetch the artifacts from {url}.")
     else:
         lines.append(
-            "Download the user bundle from Zenodo (URL in the README once the "
-            "DOI is minted) and place the files in that directory."
+            "Run contrasted download --url <asset-base-url> or place the files "
+            "in that directory."
         )
     if entry:
         lines.append(f"Expected file: {path.name}")
@@ -102,3 +108,72 @@ def _missing_message(path: Path, *, kind: str) -> str:
         if sha:
             lines.append(f"sha256: {sha}")
     return " ".join(lines)
+
+
+def download_assets(
+    files: Sequence[str] | None = None,
+    *,
+    base_url: str | None = None,
+    dest_dir: str | Path | None = None,
+    force: bool = False,
+) -> list[Path]:
+    """Download registered artifacts, verifying SHA-256 before publication."""
+    reg = registry()
+    entries = reg["files"]
+    names = list(
+        dict.fromkeys(
+            files if files is not None else (reg["default_head"], reg["default_index"])
+        )
+    )
+    for name in names:
+        if name != Path(name).name or not entries.get(name, {}).get("sha256"):
+            raise ValueError(f"Unknown or unpinned artifact: {name}")
+    dest = Path(dest_dir).expanduser() if dest_dir is not None else get_data_home()
+    dest.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for name in names:
+        target = dest / name
+        expected = entries[name]["sha256"]
+        if not force and target.is_file() and _sha256_file(target) == expected:
+            paths.append(target)
+            continue
+        url = (base_url or reg.get("zenodo_url") or "").rstrip("/")
+        if not url:
+            raise ValueError(
+                "The Zenodo record is pending. Provide --url for an asset mirror."
+            )
+        parts = urlsplit(url)
+        if parts.scheme not in {"http", "https"}:
+            raise ValueError("The artifact URL must use HTTP or HTTPS.")
+        if parts.hostname == "zenodo.org" and not parts.path.endswith("/files"):
+            url += "/files"
+        file_url = f"{url}/{quote(name)}"
+        digest = hashlib.sha256()
+        tmp = None
+        try:
+            with (
+                urlopen(file_url, timeout=60) as response,
+                tempfile.NamedTemporaryFile(
+                    dir=dest, prefix=f".{name}.", suffix=".tmp", delete=False
+                ) as stream,
+            ):
+                tmp = Path(stream.name)
+                content_length = response.headers.get("Content-Length")
+                with tqdm(
+                    total=int(content_length) if content_length else None,
+                    unit="B",
+                    unit_scale=True,
+                    desc=name,
+                ) as progress:
+                    for chunk in iter(lambda: response.read(1024 * 1024), b""):
+                        stream.write(chunk)
+                        digest.update(chunk)
+                        progress.update(len(chunk))
+            if digest.hexdigest() != expected:
+                raise ValueError(f"{name} sha256 does not match registry {expected}.")
+            tmp.replace(target)
+        finally:
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
+        paths.append(target)
+    return paths

@@ -1,25 +1,24 @@
 """Utility helpers for contrasted."""
 
+import os
+import random
 from pathlib import Path
 
+import numpy as np
 import torch
 
 
 def set_seed(seed: int = 42, deterministic: bool = True) -> int:
-    """Seed every relevant RNG and optionally enable deterministic kernels.
-
-    Wraps ``lightning.pytorch.seed_everything`` and adds
-    ``torch.use_deterministic_algorithms`` so CUBLAS kernels raise when
-    they cannot run deterministically (rather than silently using a
-    non-deterministic path).
-    """
-    import lightning as L
-
-    resolved = L.seed_everything(seed, workers=True)
+    """Seed Python, NumPy, and PyTorch and configure deterministic kernels."""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
     if deterministic:
-        torch.use_deterministic_algorithms(True, warn_only=True)
-        torch.backends.cudnn.benchmark = False
-    return resolved
+        os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+    torch.use_deterministic_algorithms(deterministic)
+    return seed
 
 
 def load_labels(
@@ -60,15 +59,3 @@ def get_device() -> torch.device:
     if torch.backends.mps.is_available():
         return torch.device("mps")
     return torch.device("cpu")
-
-
-@torch.no_grad()
-def accuracy(preds: torch.Tensor, target: torch.Tensor) -> float:
-    """Fraction of predictions that match ``target``.
-
-    Comparison runs on whichever device ``preds`` and ``target`` share;
-    only the final scalar is moved to host memory.
-    """
-    if preds.numel() == 0:
-        return 0.0
-    return (preds == target.to(preds.device)).float().mean().item()

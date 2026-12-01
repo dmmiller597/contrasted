@@ -1,3 +1,0 @@
-# Supervised contrastive loss (objective comparison only).
-_target_: contrasted.losses.SupConLoss
-temperature: 0.1
