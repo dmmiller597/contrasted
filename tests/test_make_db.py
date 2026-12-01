@@ -4,19 +4,10 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from omegaconf import DictConfig
 
 from contrasted.data import EmbeddingStore
-from contrasted.make_db import resolve_labels, run
+from contrasted.make_db import MakeDbConfig, build_index, resolve_labels
 from contrasted.projection import ProjectionHead
-
-
-def test_run_requires_embedding_dir():
-    with pytest.raises(
-        ValueError,
-        match="embedding_dir is required for contrasted-make-db",
-    ):
-        run(DictConfig({"embedding_dir": None}))
 
 
 def test_run_rejects_missing_store_ids(tmp_path: Path):
@@ -37,19 +28,13 @@ def test_run_rejects_missing_store_ids(tmp_path: Path):
     ckpt = tmp_path / "head.pt"
     head.save(ckpt)
 
-    with pytest.raises(ValueError, match="1 domain IDs not found"):
-        run(
-            DictConfig(
-                {
-                    "embedding_dir": str(store_dir),
-                    "input": str(fasta),
-                    "model_path": str(ckpt),
-                    "index_path": str(tmp_path / "index.pt"),
-                    "ids": None,
-                    "label_file": None,
-                    "dtype": "float32",
-                    "project_batch_size": 8,
-                }
+    with pytest.raises(ValueError, match="1 IDs are missing"):
+        build_index(
+            MakeDbConfig(
+                input=fasta,
+                embedding_dir=store_dir,
+                head=ckpt,
+                output=tmp_path / "index.pt",
             )
         )
 

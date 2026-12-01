@@ -1,0 +1,22 @@
+{
+  "source_revision": "7b0514826bb61dae98fe37b8b8e82bb14ad8d8d0",
+  "table1_correct": {
+    "40": 949,
+    "41": 960,
+    "42": 955
+  },
+  "production": {
+    "assigned": 1026,
+    "unknown": 2,
+    "self_retrievals": 952
+  },
+  "calibration_changed_ids": [
+    "1dceA02",
+    "2d3yA00",
+    "2dnfA01",
+    "2xgrA00",
+    "4k84A00",
+    "4l6v600",
+    "7vb2A01"
+  ]
+}

@@ -1,18 +1,21 @@
 """Unit tests for the annotation pipeline helpers."""
 
+from dataclasses import replace
+from pathlib import Path
+
 import pytest
 import torch
-from omegaconf import DictConfig
 
 from contrasted.annotate import (
     MISSING_EMBEDDING,
     UNKNOWN,
+    AnnotateConfig,
     Prediction,
     _build_annotation_tables,
+    annotate,
     attach_true_annotations,
     compute_metrics,
     knn_vote,
-    run,
     summarize,
     write_predictions_tsv,
 )
@@ -20,24 +23,48 @@ from contrasted.search import VectorIndex, as_centroid_index
 
 
 def test_run_rejects_unknown_method():
-    with pytest.raises(ValueError, match="method must be 'knn' or 'centroid'"):
-        run(DictConfig({"method": "unsupported"}))
+    with pytest.raises(ValueError, match="Unknown annotation method"):
+        annotate(AnnotateConfig(method="unsupported"))
 
 
 def test_run_rejects_centroid_with_tmalign():
     with pytest.raises(
         ValueError,
-        match=r"centroid.*superfamily.*domain structure ids",
+        match=r"TM-align requires --method knn",
     ):
-        run(DictConfig({"method": "centroid", "tm_align": True}))
+        annotate(AnnotateConfig(method="centroid", tm_align=True, input="query.fa"))
+
+
+def test_centroid_lookup_requires_disabled_length_filter():
+    demo = Path(__file__).resolve().parents[1] / "examples/demo"
+    cfg = AnnotateConfig(
+        method="centroid",
+        embedding_dir=demo / "embeddings",
+        head=demo / "demo_head.pt",
+        index=demo / "demo_index.pt",
+        device="cpu",
+    )
+    with pytest.raises(ValueError, match="--min-length-ratio 0 with --method centroid"):
+        annotate(cfg)
+    predictions = annotate(replace(cfg, min_length_ratio=0.0))
+    assert len(predictions) == 20
+
+
+def test_cli_reports_runtime_errors_without_usage(capsys):
+    from contrasted.cli import main
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["annotate", "--output", "out.tsv"])
+    assert exit_info.value.code == 2
+    assert capsys.readouterr().err.startswith("contrasted: error: Provide --input")
 
 
 def test_run_requires_embedding_dir():
     with pytest.raises(
         ValueError,
-        match="embedding_dir is required for contrasted-annotate",
+        match="Provide --input",
     ):
-        run(DictConfig({"method": "knn", "embedding_dir": None}))
+        annotate(AnnotateConfig())
 
 
 def test_knn_vote_majority_with_labels():
@@ -78,9 +105,9 @@ def test_knn_vote_defaults_to_bounded_search_chunks(monkeypatch):
     search = index.search
     observed = {}
 
-    def tracked_search(queries, k, *, chunk_size):
-        observed["chunk_size"] = chunk_size
-        return search(queries, k, chunk_size=chunk_size)
+    def tracked_search(queries, k, **kwargs):
+        observed.update(kwargs)
+        return search(queries, k, **kwargs)
 
     monkeypatch.setattr(index, "search", tracked_search)
 
@@ -95,7 +122,7 @@ def test_knn_vote_defaults_to_bounded_search_chunks(monkeypatch):
         idx_to_annotation={},
     )
 
-    assert observed["chunk_size"] == 4096
+    assert observed == {"query_chunk_size": 1024, "db_chunk_size": 16384}
 
 
 def test_knn_vote_applies_distance_cutoff():

@@ -8,11 +8,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from contrasted.cli import main
 from contrasted.concat import (
     ConcatStoreRequest,
     build_aa_3di_concat_store,
     concat_aa_di_rows,
-    main,
     normalize_foldseek_3di_id,
 )
 from contrasted.data import EmbeddingStore
@@ -170,6 +170,7 @@ def test_main_defaults_roster_to_aa_store_ids(tmp_path: Path) -> None:
 
     main(
         [
+            "concat",
             "--aa-store",
             str(aa_dir),
             "--output-dir",

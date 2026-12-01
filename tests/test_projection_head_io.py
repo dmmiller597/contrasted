@@ -1,9 +1,8 @@
 from pathlib import Path
 
+import pytest
 import torch
 
-from contrasted.losses import CenterContrastiveLoss
-from contrasted.model import ContrastiveModel
 from contrasted.projection import ProjectionHead
 
 
@@ -34,23 +33,15 @@ def test_save_load_roundtrip(tmp_path, monkeypatch):
 
 def test_load_from_lightning_checkpoint(tmp_path, monkeypatch):
     torch.manual_seed(1)
-    model = ContrastiveModel(
-        projection_head=ProjectionHead(input_dim=8, hidden_dim=6, output_dim=4),
-        loss=CenterContrastiveLoss(
-            num_classes=3,
-            embedding_dim=4,
-            margin=0.0,
-            scale=16.0,
-            lambda_=0.0,
-            label_smoothing=0.0,
-        ),
-    )
-    model.eval()
+    head = ProjectionHead(input_dim=8, hidden_dim=6, output_dim=4).eval()
+    state = {
+        f"projection_head.{key}": value for key, value in head.state_dict().items()
+    }
 
     ckpt = tmp_path / "lightning.ckpt"
     torch.save(
         {
-            "state_dict": model.state_dict(),
+            "state_dict": state,
             "hyper_parameters": {"dropout": 0.0},
             "legacy_path": Path("checkpoints/run"),
         },
@@ -65,9 +56,12 @@ def test_load_from_lightning_checkpoint(tmp_path, monkeypatch):
         return original_load(*args, **kwargs)
 
     monkeypatch.setattr(torch, "load", tracked_load)
-    loaded = ProjectionHead.load(ckpt)
-
+    with pytest.raises(ValueError, match="weights_only=True"):
+        ProjectionHead.load(ckpt)
+    assert weights_only_calls == [True]
+    weights_only_calls.clear()
+    loaded = ProjectionHead.load(ckpt, allow_unsafe_legacy_ckpt=True)
     assert weights_only_calls == [True, False]
     x = torch.randn(5, 8)
     with torch.no_grad():
-        assert torch.allclose(model.projection_head(x), loaded(x))
+        assert torch.allclose(head(x), loaded(x))

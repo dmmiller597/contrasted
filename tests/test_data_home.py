@@ -80,3 +80,58 @@ def test_locate_missing_known_file_names_sha256(
     msg = str(exc.value)
     assert DATA_HOME_ENV in msg
     assert "aa3di_s20_seed40_head.pt" in msg
+
+
+def test_cli_download_verifies_http_assets_and_preserves_valid_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import functools
+    import hashlib
+    import threading
+    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+    from contrasted.cli import main
+
+    mirror = tmp_path / "mirror"
+    mirror.mkdir()
+    name = "head.pt"
+    content = b"verified checkpoint payload"
+    source = mirror / name
+    source.write_bytes(content)
+    index_content = b"verified index payload"
+    (mirror / "index.pt").write_bytes(index_content)
+    monkeypatch.setattr(
+        "contrasted.data_home.registry",
+        lambda: {
+            "default_head": name,
+            "default_index": "index.pt",
+            "files": {
+                name: {"sha256": hashlib.sha256(content).hexdigest()},
+                "index.pt": {"sha256": hashlib.sha256(index_content).hexdigest()},
+            },
+        },
+    )
+    dest = tmp_path / "empty"
+    monkeypatch.setenv(DATA_HOME_ENV, str(dest))
+    handler = functools.partial(SimpleHTTPRequestHandler, directory=str(mirror))
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            argv = ["download", "--url", f"http://127.0.0.1:{server.server_port}"]
+            main(argv)
+            assert (dest / name).read_bytes() == content
+            assert (dest / "index.pt").read_bytes() == index_content
+            source.write_bytes(b"corrupt")
+            main(argv)  # Existing hashes are verified before attempting a download.
+            with pytest.raises(SystemExit, match="2"):
+                main([*argv, "--force", "--files", name])
+            assert not list(dest.glob("*.tmp"))
+            assert (dest / name).read_bytes() == content
+            corrupt_dest = tmp_path / "corrupt"
+            with pytest.raises(SystemExit, match="2"):
+                main([*argv, "--dest", str(corrupt_dest), "--files", name])
+            assert not list(corrupt_dest.iterdir())
+        finally:
+            server.shutdown()
+            thread.join()

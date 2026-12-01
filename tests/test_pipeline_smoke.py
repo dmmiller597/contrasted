@@ -1,4 +1,4 @@
-"""End-to-end smoke tests for make_db.run and annotate.run on synthetic fixtures."""
+"""End-to-end smoke tests for build_index and annotate on synthetic fixtures."""
 
 from __future__ import annotations
 
@@ -6,10 +6,13 @@ import json
 from pathlib import Path
 
 import numpy as np
-from omegaconf import OmegaConf
+import pytest
+import torch
 
-from contrasted.annotate import run as annotate_run
-from contrasted.make_db import run as make_db_run
+from contrasted.annotate import AnnotateConfig, annotate, compute_metrics
+from contrasted.concat import ConcatStoreRequest, build_aa_3di_concat_store
+from contrasted.embed import EncodeConfig, encode_fasta_to_dir
+from contrasted.make_db import MakeDbConfig, build_index
 from contrasted.projection import ProjectionHead
 
 
@@ -64,41 +67,102 @@ def test_make_db_and_annotate_smoke(tmp_path):
     head.save(head_path)
 
     index_path = tmp_path / "index.pt"
-    make_db_run(
-        OmegaConf.create(
-            {
-                "input": str(fasta),
-                "model_path": str(head_path),
-                "index_path": str(index_path),
-                "embedding_dir": str(emb_dir),
-                "label_file": str(label_file),
-                "ids": None,
-            }
+    index = build_index(
+        MakeDbConfig(
+            fasta, emb_dir, index_path, head=head_path, labels=label_file, device="cpu"
         )
     )
     assert index_path.is_file()
+    assert index.lengths == [9] * len(ids)
 
-    out_dir = tmp_path / "annotations"
-    annotate_run(
-        OmegaConf.create(
-            {
-                "input": str(fasta),
-                "model_path": str(head_path),
-                "index": str(index_path),
-                "embedding_dir": str(emb_dir),
-                "id_to_annotation": str(label_file),
-                "output_dir": str(out_dir),
-                "k": 1,
-                "distance_cutoff": 1.0,
-                "compute_metrics": True,
-                "return_true_annotation": True,
-            }
+    tsv = tmp_path / "annotations.tsv"
+    predictions = annotate(
+        AnnotateConfig(
+            input=fasta,
+            head=head_path,
+            index=index_path,
+            embedding_dir=emb_dir,
+            labels=label_file,
+            output=tsv,
+            device="cpu",
         )
     )
-
-    tsv = out_dir / "domains_annotations.tsv"
-    metrics_path = out_dir / "domains_metrics.json"
     assert tsv.is_file()
-    assert metrics_path.is_file()
     assert "query_id" in tsv.read_text()
-    assert json.loads(metrics_path.read_text())["accuracy"] >= 0.0
+    assert compute_metrics(predictions)["accuracy"] == 1.0
+
+    header_only = tmp_path / "ids.fa"
+    header_only.write_text(">ref_a\n")
+    with pytest.raises(ValueError, match="--min-length-ratio 0"):
+        annotate(
+            AnnotateConfig(
+                input=header_only,
+                embedding_dir=emb_dir,
+                head=head_path,
+                index=index_path,
+                device="cpu",
+            )
+        )
+
+
+def test_cached_and_direct_aa3di_match(tmp_path, monkeypatch):
+    class FakeEncoder:
+        def __init__(self, config):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.close()
+
+        def close(self):
+            pass
+
+        def encode(self, sequences, *, modality="aa"):
+            assert set(sequences) == {"a", "b", "c"}
+            return {
+                did: np.random.default_rng(ord(did) + (modality == "3di") * 10)
+                .normal(size=1024)
+                .astype(np.float16)
+                for did in reversed(sequences)
+            }
+
+    for module in ("embed", "concat", "annotate"):
+        monkeypatch.setattr(f"contrasted.{module}.ProstT5Encoder", FakeEncoder)
+    query = tmp_path / "queries.fa"
+    query.write_text(">a\nAAAAAAAAAA\n>b\nCCCCCCCCCC\n>c\nDD\n")
+    di = tmp_path / "di.fa"
+    di.write_text(">b\ncccccccccc\n>c\ndd\n>a\naaaaaaaaaa\n")
+    aa = tmp_path / "aa"
+    cached = tmp_path / "cached"
+    cfg = EncodeConfig(device=torch.device("cpu"))
+    encode_fasta_to_dir(query, aa, config=cfg)
+    from contrasted.data import read_fasta_sequences
+
+    build_aa_3di_concat_store(
+        ConcatStoreRequest(
+            aa,
+            cached,
+            ["a", "b", "c"],
+            di_sequences=read_fasta_sequences(di),
+            encode_config=cfg,
+        )
+    )
+    head = tmp_path / "head.pt"
+    ProjectionHead(hidden_dim=4, output_dim=4).save(head)
+    index = tmp_path / "index.pt"
+    labels = tmp_path / "labels.tsv"
+    labels.write_text("a\t1.1.1.1\nb\t2.2.2.2\nc\t3.3.3.3\n")
+    built = build_index(
+        MakeDbConfig(query, cached, index, head=head, labels=labels, device="cpu")
+    )
+    assert built.lengths == [10, 10, 2]
+    common = dict(head=head, index=index, device="cpu", batch_size=2)
+    cached_hits = annotate(AnnotateConfig(input=query, embedding_dir=cached, **common))
+    assert annotate(AnnotateConfig(embedding_dir=cached, **common)) == cached_hits
+    assert (
+        annotate(AnnotateConfig(input=query, di_fasta=di, encode=cfg, **common))
+        == cached_hits
+    )
+    assert all(hit.predicted_annotation != "unknown" for hit in cached_hits)

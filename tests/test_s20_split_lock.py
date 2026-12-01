@@ -201,7 +201,7 @@ _RETIRED_S20_ALIASES = (
     "cath_s20_remote",
     "S20 S20",
 )
-_HOST_MARKERS = ("/SAN/", "/scratch")
+_HOST_MARKERS = ("/" + "SAN/", "/" + "scratch")
 _TEXT_SUFFIXES = {
     ".py",
     ".yaml",

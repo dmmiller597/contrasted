@@ -19,6 +19,7 @@ from contrasted.data import (
 )
 from contrasted.embed import (
     PROSTT5_DIM,
+    PROSTT5_REVISION,
     EncodeConfig,
     ProstT5Encoder,
     _build_batches,
@@ -178,10 +179,13 @@ def test_encoder_local_files_only_passed_to_hf_loaders():
         enc.encode({"a": "ACG"})
 
     model_cls.from_pretrained.assert_called_once_with(
-        "Rostlab/ProstT5", local_files_only=True
+        "Rostlab/ProstT5", revision=PROSTT5_REVISION, local_files_only=True
     )
     tokenizer_cls.from_pretrained.assert_called_once_with(
-        "Rostlab/ProstT5", do_lower_case=False, local_files_only=True
+        "Rostlab/ProstT5",
+        do_lower_case=False,
+        revision=PROSTT5_REVISION,
+        local_files_only=True,
     )
 
 
@@ -258,7 +262,7 @@ def test_resolve_store_errors_when_dir_missing(tmp_path):
 def test_resolve_store_requires_embedding_dir(embedding_dir):
     with pytest.raises(
         ValueError,
-        match=r"embedding_dir is required.*contrasted-build-concat-store",
+        match=r"embedding_dir is required.*contrasted concat",
     ):
         resolve_store(embedding_dir=embedding_dir)
 
