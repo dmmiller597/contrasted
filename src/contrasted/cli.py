@@ -9,22 +9,42 @@ from pathlib import Path
 from contrasted import __version__
 
 
-def _add_encoder_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--half", action=argparse.BooleanOptionalAction, default=None)
+def _add_encoder_options(
+    parser: argparse.ArgumentParser | argparse._ArgumentGroup,
+) -> None:
+    parser.add_argument(
+        "--half",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Use fp16 ProstT5 inference on CUDA (ignored on CPU/MPS).",
+    )
     parser.add_argument("--revision", help="Hugging Face model and tokenizer revision.")
     parser.add_argument("--model-name", help="Override the ProstT5 model identifier.")
-    parser.add_argument("--local-files-only", action="store_true")
-
-
-def _add_structure_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--di-fasta", type=Path, help="Precomputed 3Di FASTA.")
     parser.add_argument(
+        "--local-files-only",
+        action="store_true",
+        help="Require ProstT5 weights in the local Hugging Face cache.",
+    )
+
+
+def _add_structure_options(
+    parser: argparse.ArgumentParser | argparse._ArgumentGroup,
+) -> None:
+    parser.add_argument(
+        "--structures",
         "--pdb-dir",
+        dest="pdb_dir",
         type=Path,
         help="Domain structure file or directory (.pdb, .cif, .pdb.gz, .cif.gz).",
     )
+    parser.add_argument("--di-fasta", type=Path, help="Precomputed 3Di FASTA.")
     parser.add_argument("--foldseek", type=Path, help="Path to the foldseek binary.")
-    parser.add_argument("--foldseek-threads", type=int, default=16)
+    parser.add_argument(
+        "--foldseek-threads",
+        type=int,
+        default=16,
+        help="Threads for Foldseek 3Di extraction (default: 16).",
+    )
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -37,41 +57,108 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
 
     sub = commands.add_parser(
-        "annotate", help="Annotate cached or direct query domains."
+        "annotate", help="Annotate domain structures, FASTAs, or cached embeddings."
     )
-    sub.add_argument(
-        "--input", type=Path, help="Query FASTA. Defaults to all cached IDs."
+    inputs = sub.add_argument_group("inputs")
+    _add_structure_options(inputs)
+    inputs.add_argument(
+        "--input",
+        type=Path,
+        help="Query AA FASTA (optional with --structures; defaults to all cached IDs).",
     )
-    sub.add_argument("--embedding-dir", type=Path)
-    sub.add_argument("--head", type=Path)
-    sub.add_argument("--index", type=Path)
-    sub.add_argument("--output", type=Path, required=True)
-    sub.add_argument("--labels", type=Path)
-    sub.add_argument("--k", type=int)
-    sub.add_argument("--distance-cutoff", type=float, help="Default: 0.25.")
-    sub.add_argument(
-        "--min-length-ratio", type=float, help="Default: 0.60. Use 0 to disable."
+    inputs.add_argument(
+        "--embedding-dir",
+        type=Path,
+        help="Precomputed AA∥3Di embedding store directory.",
     )
-    sub.add_argument("--num-threads", type=int)
-    sub.add_argument("--device")
-    sub.add_argument("--batch-size", type=int)
-    sub.add_argument("--query-chunk-size", type=int)
-    sub.add_argument("--db-chunk-size", type=int)
-    sub.add_argument("--tm-align", action="store_true")
-    sub.add_argument("--structure-dir", type=Path)
-    sub.add_argument("--tmalign-binary")
-    sub.add_argument(
+    inputs.add_argument(
+        "--head",
+        type=Path,
+        help="Projection head path (default: aa3di_s20_seed40_head.pt in cache).",
+    )
+    inputs.add_argument(
+        "--index",
+        type=Path,
+        help="Reference index path (default: cath_s95_index.pt in cache).",
+    )
+    inputs.add_argument(
+        "--labels",
+        type=Path,
+        help="Optional ground-truth label TSV (domain_id, superfamily).",
+    )
+
+    output = sub.add_argument_group("output")
+    output.add_argument(
+        "--output", type=Path, required=True, help="Output annotations TSV path."
+    )
+    output.add_argument(
         "--distance",
         dest="return_distance",
         action=argparse.BooleanOptionalAction,
         default=True,
+        help=(
+            "Include nearest_domain, distance, and length_ratio columns (default: on)."
+        ),
     )
-    sub.add_argument("--confidence", dest="return_confidence", action="store_true")
-    sub.add_argument(
-        "--metrics", action="store_true", help="Write metrics and coverage curve."
+    output.add_argument(
+        "--confidence",
+        dest="return_confidence",
+        action="store_true",
+        help="Include vote confidence column.",
     )
-    _add_structure_options(sub)
-    _add_encoder_options(sub)
+    output.add_argument(
+        "--metrics",
+        action="store_true",
+        help="Write accuracy metrics and selective coverage curve (requires --labels).",
+    )
+
+    thresholds = sub.add_argument_group("classification")
+    thresholds.add_argument(
+        "--k", type=int, help="Number of nearest neighbours (default: 1)."
+    )
+    thresholds.add_argument(
+        "--distance-cutoff",
+        type=float,
+        help="Maximum cosine distance for assignment (default: 0.25).",
+    )
+    thresholds.add_argument(
+        "--min-length-ratio",
+        type=float,
+        help="Minimum shorter/longer residue length ratio (default: 0.60; 0 disables).",
+    )
+
+    perf = sub.add_argument_group("performance")
+    perf.add_argument("--device", help="Device: auto, cpu, cuda, or mps.")
+    perf.add_argument("--num-threads", type=int, help="CPU threads for search.")
+    perf.add_argument(
+        "--batch-size", type=int, help="Queries per projection batch (default: 4096)."
+    )
+    perf.add_argument(
+        "--query-chunk-size",
+        type=int,
+        help="Query rows per search block (default: 1024).",
+    )
+    perf.add_argument(
+        "--db-chunk-size",
+        type=int,
+        help="Reference rows per search block (default: 16384).",
+    )
+
+    tm = sub.add_argument_group("optional TM-align validation")
+    tm.add_argument(
+        "--tm-align",
+        action="store_true",
+        help="Run TM-align against top-1 reference structures.",
+    )
+    tm.add_argument(
+        "--structure-dir",
+        type=Path,
+        help="Directory containing query and reference structures for TM-align.",
+    )
+    tm.add_argument("--tmalign-binary", help="Path to the TMalign binary.")
+
+    enc = sub.add_argument_group("ProstT5 encoder (direct mode)")
+    _add_encoder_options(enc)
     sub.set_defaults(handler=_annotate)
 
     sub = commands.add_parser("embed", help="Encode FASTA sequences with ProstT5.")

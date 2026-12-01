@@ -9,11 +9,18 @@ domains, classes 1–3). A superfamily is assigned when the cosine distance is
 
 ## Install
 
+We recommend [uv](https://docs.astral.sh/uv/) (typical install time: ~30–60 s
+on a standard desktop):
+
 ```sh
 git clone https://github.com/dmmiller597/contrasted
 cd contrasted
-python -m pip install .
+uv sync
 ```
+
+Then prefix commands with `uv run` (or activate `.venv/bin/activate`). You can
+also install into an existing Python 3.11/3.12 environment with
+`python -m pip install .` (~1–2 min).
 
 Requires Python 3.11 or 3.12 (Linux or macOS). Annotating structure files
 directly requires [Foldseek](https://github.com/steineggerlab/foldseek) on
@@ -45,16 +52,23 @@ directory manually.
 ### 3. Annotate a folder (or single file) of domain structures
 
 ```sh
-contrasted annotate --pdb-dir domains/ --output annotations.tsv
+contrasted annotate --structures domains/ --output annotations.tsv
 ```
 
-`--pdb-dir` accepts a directory or a single structure file (`.pdb`, `.cif`,
-`.pdb.gz`, or `.cif.gz`). Foldseek extracts both amino-acid and 3Di sequences
-automatically; you do not need to prepare a FASTA file. If you already have
-AA and 3Di FASTAs, pass `--input domains.fasta --di-fasta domains.3di.fasta`
-instead.
+`--structures` (alias `--pdb-dir`) accepts a directory or a single structure
+file (`.pdb`, `.cif`, `.pdb.gz`, or `.cif.gz`). Foldseek extracts both
+amino-acid and 3Di sequences automatically; you do not need to prepare a FASTA
+file. If you already have AA and 3Di FASTAs, pass
+`--input domains.fasta --di-fasta domains.3di.fasta` instead.
 
 ### Reading the output (`annotations.tsv`)
+
+```tsv
+query_id	predicted_annotation	nearest_domain	distance	length_ratio
+my_domain_1	3.40.50.300	1abcA00	0.1142	0.9210
+my_domain_2	unknown	2xyzB01	0.3418	0.8850
+my_domain_3	unknown	3defC02	0.1890	0.4720
+```
 
 | Column | Meaning |
 | --- | --- |
