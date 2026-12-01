@@ -92,7 +92,7 @@ includes projection, lookup, annotation, and the pre-release implementation.
 
 ## Reproduce and cite
 
-To redraw a manuscript figure or table, follow the [reproduction guide](REPRODUCIBILITY.md). Browse the [workflow directory](reproduce/) by analysis or the [output directory](outputs/) by result. The [atlas guide](browser/README.md) covers the local CATH browser.
+To redraw any manuscript figure or table from the companion data bundle, see [reproduce/REPRODUCIBILITY.md](reproduce/REPRODUCIBILITY.md) (or browse [reproduce/](reproduce/) and [outputs/](outputs/README.md)). See [browser/README.md](browser/README.md) for the local CATH domain atlas.
 
 Miller, D., Bordin, N., Jeyananthan, J., Waman, V., Heinzinger, M., and
 Orengo, C. *Mapping unclassified AlphaFold domains reveals protein family

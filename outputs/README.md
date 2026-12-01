@@ -11,4 +11,4 @@
 | `contrasted_browser/` | Local atlas browser data. |
 | `release/zenodo/` | Staged data bundle, Source Data archive and SHA-256 manifest. |
 
-GitHub carries this directory guide. Install the companion data bundle to populate the inputs, then run the driver for the display you want. The [reproduction guide](../REPRODUCIBILITY.md) includes the setup and commands.
+GitHub carries this directory guide. Install the companion data bundle to populate the inputs, then run the driver for the display you want. The [reproduction guide](../reproduce/REPRODUCIBILITY.md) includes the setup and commands.

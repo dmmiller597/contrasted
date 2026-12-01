@@ -1,6 +1,6 @@
 # Reproduce the manuscript
 
-To redraw a result from the deposited data, start with its figure or table number. The [reproduction guide](../REPRODUCIBILITY.md) gives the bundle layout, commands and input requirements.
+To redraw a result from the deposited data, start with its figure or table number. The [reproduction guide](REPRODUCIBILITY.md) gives the bundle layout, commands and input requirements.
 
 | Directory | What to look for |
 | --- | --- |

@@ -221,7 +221,7 @@ def test_live_tree_has_no_retired_s20_aliases() -> None:
         Path("tests"),
         Path("configs"),
         Path("README.md"),
-        Path("REPRODUCIBILITY.md"),
+        Path("reproduce/REPRODUCIBILITY.md"),
         Path("data/cath_s20_split"),
         Path("_contrasted-manuscript/natcomms/contrasted-article.tex"),
         Path("_contrasted-manuscript/natcomms/contrasted-supplementary.tex"),
