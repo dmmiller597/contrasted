@@ -185,3 +185,21 @@ def test_main_defaults_roster_to_aa_store_ids(tmp_path: Path) -> None:
     store = EmbeddingStore.from_dir(out_dir)
     assert store.ids == ids
     assert store.embeddings.shape == (3, 8)
+
+
+def test_list_structure_files_supports_cif_and_gz_and_single_file(
+    tmp_path: Path,
+) -> None:
+    from contrasted.concat import list_structure_files, normalize_foldseek_3di_id
+
+    (tmp_path / "d1.pdb").write_text("")
+    (tmp_path / "d2.cif").write_text("")
+    (tmp_path / "d3.pdb.gz").write_bytes(b"")
+    (tmp_path / "d4.cif.gz").write_bytes(b"")
+    (tmp_path / "notes.txt").write_text("ignore")
+
+    found = list_structure_files(tmp_path)
+    assert list(found) == ["d1", "d2", "d3", "d4"]
+    assert list_structure_files(tmp_path / "d2.cif") == {"d2": tmp_path / "d2.cif"}
+    assert normalize_foldseek_3di_id("d2.cif_A", {"d2"}) == "d2"
+    assert normalize_foldseek_3di_id("d4.cif.gz_A", {"d4"}) == "d4"

@@ -3,9 +3,9 @@
 ContrasTED classifies protein domains into CATH homologous superfamilies. It
 concatenates frozen ProstT5 amino-acid and Foldseek 3Di embeddings, projects
 them into a 128-dimensional space trained with center-contrastive loss, and
-looks up the nearest CATH S95 domain. The production rule accepts a match
-when its cosine distance is at most 0.25 and its shorter-to-longer length
-ratio is at least 0.60.
+matches each query against the nearest CATH v4.4 S95 representative (71,806
+domains, classes 1–3). A superfamily is assigned when the cosine distance is
+`<= 0.25` and the shorter-to-longer domain length ratio is `>= 0.60`.
 
 ## Install
 
@@ -15,84 +15,129 @@ cd contrasted
 python -m pip install .
 ```
 
-Use `contrasted --help` to see all six subcommands. The
-[offline demo](examples/demo/README.md) runs on precomputed embeddings
-without network access after installation.
+Requires Python 3.11 or 3.12 (Linux or macOS). Annotating structure files
+directly requires [Foldseek](https://github.com/steineggerlab/foldseek) on
+`PATH` (or `--foldseek /path/to/foldseek`). ProstT5 (revision
+`d7d097d5bf9a993ab8f68488b4681d6ca70db9e5`) is fetched automatically from
+Hugging Face on first use.
 
-## Annotate with the production model
+## Quick start: annotate your protein domains
+
+### 1. Segment multi-domain structures into domains (if needed)
+
+ContrasTED classifies **individual protein domains**, not full-length
+multi-domain chains. If you are starting from full-length AlphaFold or PDB
+structures, segment them into domain PDB/mmCIF files first—we recommend
+[Chainsaw](https://github.com/JudeWells/chainsaw) (Wells et al., 2024).
+
+### 2. Download the pretrained model and CATH S95 reference index
 
 ```sh
 contrasted download
-contrasted annotate --input domains.fasta --pdb-dir domains/ --output annotations.tsv
 ```
 
-The download verifies SHA-256 for `aa3di_s20_seed40_head.pt` and
-`cath_s95_index.pt`, then places them in `$CONTRASTED_DATA_DIR` (defaults to
-`~/.cache/contrasted`). While the Zenodo record is pending, use
-`contrasted download --url <asset-base-url>` with a mirror serving those two
-filenames, or place the files in the cache. Use `--head` and `--index` to
-select other artifacts.
+This downloads and SHA-256-verifies `aa3di_s20_seed40_head.pt` (4.5 MB) and
+`cath_s95_index.pt` (19 MB) into `$CONTRASTED_DATA_DIR` (default
+`~/.cache/contrasted`). While the Zenodo record is pending, pass
+`contrasted download --url <asset-base-url>` or place the files in that
+directory manually.
 
-Direct annotation takes one structure per FASTA ID, named `<id>.pdb`, with
-Foldseek on `PATH`. Use `--di-fasta domains.3di.fasta` in place of
-`--pdb-dir` if the 3Di strings are already available. ProstT5 model and
-tokenizer revision `d7d097d5bf9a993ab8f68488b4681d6ca70db9e5` is fetched from Hugging Face on first use.
+### 3. Annotate a folder (or single file) of domain structures
 
-## Reuse cached embeddings
+```sh
+contrasted annotate --pdb-dir domains/ --output annotations.tsv
+```
+
+`--pdb-dir` accepts a directory or a single structure file (`.pdb`, `.cif`,
+`.pdb.gz`, or `.cif.gz`). Foldseek extracts both amino-acid and 3Di sequences
+automatically; you do not need to prepare a FASTA file. If you already have
+AA and 3Di FASTAs, pass `--input domains.fasta --di-fasta domains.3di.fasta`
+instead.
+
+### Reading the output (`annotations.tsv`)
+
+| Column | Meaning |
+| --- | --- |
+| `query_id` | Domain identifier (structure filename stem or FASTA header ID) |
+| `predicted_annotation` | Assigned CATH superfamily (`C.A.T.H`), or `unknown` if rejected by the distance (`> 0.25`) or length-ratio (`< 0.60`) gate |
+| `nearest_domain` | Closest CATH v4.4 S95 reference domain ID (useful for visual superposition) |
+| `distance` | Cosine distance to `nearest_domain` (`0` = identical, `<= 0.25` required) |
+| `length_ratio` | `min(query_len, ref_len) / max(query_len, ref_len)` (`>= 0.60` required) |
+
+Pass `--tm-align --structure-dir cath_pdbs/` to append structural alignment
+scores (`tm_score`, `rmsd`, `tm_coverage`), or `--min-length-ratio 0` to
+disable the length gate.
+
+### Verify your installation offline (5 seconds)
+
+Run the [offline demo](examples/demo/README.md) on 20 precomputed CATH domains
+without downloading ProstT5 or the full S95 index.
+
+## Advanced usage
+
+Use `contrasted --help` to see all six subcommands (`annotate`, `download`,
+`embed`, `concat`, `make-db`, `train`).
+
+<details>
+<summary>Reuse cached embeddings at scale, build a custom index, or train a head</summary>
+
+### Reuse cached embeddings
 
 ```sh
 contrasted embed --input domains.fasta --modality aa --output-dir embeddings/aa
-contrasted concat --aa-store embeddings/aa --di-fasta domains.3di.fasta \
+contrasted concat --aa-store embeddings/aa --pdb-dir domains/ \
   --output-dir embeddings/aa3di
-contrasted annotate --input domains.fasta --embedding-dir embeddings/aa3di \
-  --output annotations.tsv
+contrasted annotate --embedding-dir embeddings/aa3di --output annotations.tsv
 ```
 
-Omit `--input` to annotate every cached domain. The length gate requires
-residue counts on both sides. Query counts can come from full FASTA sequences
-or the embedding store. Use `--min-length-ratio 0` for a lookup without the
-length gate. Search computes cosine scores in float32 and breaks exact ties
-by the lowest reference row index. The production S95 index stores its vectors
-in float16.
+Search computes exact cosine similarities in float32 and breaks exact ties by
+the lowest reference row index. The production S95 index stores its vectors in
+float16.
 
-## Build an index or train a head
+### Build a custom reference index
 
 ```sh
 contrasted make-db --input reference.fasta --embedding-dir embeddings/reference \
   --labels reference_labels.tsv --dtype float16 --output reference_index.pt
 contrasted annotate --embedding-dir embeddings/aa3di --index reference_index.pt \
   --output custom_annotations.tsv
+```
 
+### Train a projection head
+
+```sh
 contrasted train --config configs/train/cath_s20_aa3di.yaml \
   --embedding-dir data/embeddings/cath-s100-aa3di-concat-s20 \
   --device cpu --precision fp32 --output-dir outputs/cath_s20
 ```
 
-The recipes in `configs/train/` cover CATH+TED, CATH-only AA∥3Di, AA-only, and
-the H50 held-out experiment. Training writes the resolved YAML, provenance,
-`csv_logs/metrics.csv`, a best checkpoint, and a standalone
-`projection_head.pt` under the output directory.
+Recipes in `configs/train/` cover CATH+TED (`cath_ted_s20_aa3di.yaml`),
+CATH-only AA∥3Di, AA-only, and the H50 held-out experiment.
+
+</details>
 
 ## System requirements and runtime
 
 | Item | Requirement or measurement |
 | --- | --- |
 | Python and OS | Python 3.11 or 3.12 on Linux or macOS |
-| Hardware | CPU for cached inference. CUDA or MPS is optional for projection and encoding. |
-| RAM | Measured just under 1 GB process RSS for the 120,707-domain cached run. The database and model determine additional memory for custom runs. |
-| Offline demo | 20 domains, ~83 KB of cached embeddings, 5.1 s including startup on the benchmark machine |
+| Hardware | CPU for cached lookup; CUDA or MPS recommended for ProstT5 encoding of large batches |
+| RAM | <1 GB peak RSS for 120,707 cached domains against CATH S95 (71,806 domains) |
+| Offline demo | 20 domains, ~83 KB cached embeddings, ~5 s including startup |
 | PyTorch CPU, 1 thread | 20,173 domains/s, 942.9 MB peak RSS |
 | PyTorch CPU, 16 threads | 42,744 domains/s, 951.0 MB peak RSS |
 
-The cached benchmark used an Apple M3 Max and a 71,806-domain reference.
-These times include projecting the cached AA∥3Di vectors, running 1-NN
-search, and applying the inference gates. Direct annotation also runs ProstT5 encoding. The
-[benchmark report](reproduce/baselines/results/runtime/release_v1.json)
-includes projection, lookup, annotation, and the pre-release implementation.
+Benchmarked on an Apple M3 Max (projecting cached AA∥3Di embeddings + 1-NN
+search + distance and length-ratio gates). See the
+[benchmark report](reproduce/baselines/results/runtime/release_v1.json) for
+stage-by-stage timings.
 
 ## Reproduce and cite
 
-To redraw any manuscript figure or table from the companion data bundle, see [reproduce/REPRODUCIBILITY.md](reproduce/REPRODUCIBILITY.md) (or browse [reproduce/](reproduce/) and [outputs/](outputs/README.md)). See [browser/README.md](browser/README.md) for the local CATH domain atlas.
+To redraw any main-article figure or Table 1 from the companion data bundle,
+see [reproduce/REPRODUCIBILITY.md](reproduce/REPRODUCIBILITY.md) (or browse
+[reproduce/](reproduce/) and [outputs/](outputs/README.md)). See
+[browser/README.md](browser/README.md) for the local CATH domain atlas.
 
 Miller, D., Bordin, N., Jeyananthan, J., Waman, V., Heinzinger, M., and
 Orengo, C. *Mapping unclassified AlphaFold domains reveals protein family

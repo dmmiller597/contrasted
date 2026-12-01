@@ -44,27 +44,77 @@ class ConcatStoreRequest:
     source: str = "aa||3di concat"
 
 
+_STRUCTURE_SUFFIXES = (".pdb.gz", ".cif.gz", ".ent.gz", ".pdb", ".cif", ".ent")
+
+
+def _strip_structure_suffix(name: str) -> str:
+    for suffix in _STRUCTURE_SUFFIXES:
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
+    return name
+
+
+def list_structure_files(path: Path) -> dict[str, Path]:
+    """Return ``{domain_id: structure_path}`` from a file or directory.
+
+    Supports ``.pdb``, ``.cif``, ``.pdb.gz``, ``.cif.gz``, ``.ent``, and ``.ent.gz``.
+    """
+    if path.is_file():
+        if not any(path.name.endswith(s) for s in _STRUCTURE_SUFFIXES):
+            raise ValueError(
+                f"Unsupported structure file: {path} "
+                f"(expected one of {', '.join(_STRUCTURE_SUFFIXES)})"
+            )
+        return {_strip_structure_suffix(path.name): path}
+    if not path.is_dir():
+        raise FileNotFoundError(f"Structure path not found: {path}")
+    found: dict[str, Path] = {}
+    for entry in sorted(path.iterdir()):
+        if not entry.is_file():
+            continue
+        if any(entry.name.endswith(s) for s in _STRUCTURE_SUFFIXES):
+            did = _strip_structure_suffix(entry.name)
+            if did not in found:
+                found[did] = entry
+    if not found:
+        raise FileNotFoundError(
+            f"No structure files ({', '.join(_STRUCTURE_SUFFIXES)}) found in {path}"
+        )
+    return found
+
+
+def _resolve_structure_file(pdb_dir: Path, domain_id: str) -> Path | None:
+    if pdb_dir.is_file():
+        return pdb_dir if _strip_structure_suffix(pdb_dir.name) == domain_id else None
+    for suffix in _STRUCTURE_SUFFIXES:
+        candidate = pdb_dir / f"{domain_id}{suffix}"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def normalize_foldseek_3di_id(
     header: str,
     known_ids: Collection[str] | None = None,
 ) -> str:
     """Normalize a Foldseek FASTA header to its source domain ID."""
     without_chain = header.rsplit("_", 1)[0] if "_" in header else header
-    without_pdb = header.removesuffix(".pdb")
-    without_pdb_then_chain = (
-        without_pdb.rsplit("_", 1)[0] if "_" in without_pdb else without_pdb
+    without_ext = _strip_structure_suffix(header)
+    without_ext_then_chain = (
+        without_ext.rsplit("_", 1)[0] if "_" in without_ext else without_ext
     )
+    without_chain_ext = _strip_structure_suffix(without_chain)
     if known_ids is not None:
         for candidate in (
             header,
             without_chain,
-            without_pdb,
-            without_chain.removesuffix(".pdb"),
-            without_pdb_then_chain,
+            without_ext,
+            without_chain_ext,
+            without_ext_then_chain,
         ):
             if candidate in known_ids:
                 return candidate
-    return without_chain.removesuffix(".pdb")
+    return without_chain_ext
 
 
 def read_3di_sequences(path: Path, known_ids: Collection[str]) -> dict[str, str]:
@@ -89,6 +139,77 @@ def resolve_foldseek(explicit: Path | None = None) -> Path:
     )
 
 
+def extract_aa_and_3di_from_pdbs(
+    *,
+    foldseek: Path,
+    pdb_dir: Path,
+    domain_ids: list[str] | None = None,
+    work_dir: Path,
+    threads: int,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Run Foldseek ``createdb`` / ``convert2fasta`` to extract AA and 3Di strings.
+
+    ``pdb_dir`` may be a single structure file or a directory containing
+    ``.pdb``, ``.cif``, ``.pdb.gz``, ``.cif.gz``, ``.ent``, or ``.ent.gz`` files.
+    """
+    if domain_ids is None:
+        structure_map = list_structure_files(pdb_dir)
+        requested = list(structure_map)
+    else:
+        if not domain_ids:
+            return {}, {}
+        requested = list(domain_ids)
+        structure_map = {}
+        absent: list[str] = []
+        for did in requested:
+            src = _resolve_structure_file(pdb_dir, did)
+            if src is None:
+                absent.append(did)
+            else:
+                structure_map[did] = src
+        if absent:
+            logger.warning(
+                "Missing structure files for %d domains: %s", len(absent), absent[:5]
+            )
+
+    if not structure_map:
+        return {}, {}
+
+    work_dir.mkdir(parents=True, exist_ok=True)
+    link_dir = work_dir / "pdb_links"
+    link_dir.mkdir(exist_ok=True)
+    for did, src in structure_map.items():
+        suffix = src.name[len(_strip_structure_suffix(src.name)) :]
+        link = link_dir / f"{did}{suffix}"
+        if not (link.exists() or link.is_symlink()):
+            link.symlink_to(src.resolve())
+
+    db = work_dir / "fsdb"
+    subprocess.run(
+        [str(foldseek), "createdb", str(link_dir), str(db), "--threads", str(threads)],
+        check=True,
+    )
+    aa_fa = work_dir / "aa_raw.fasta"
+    subprocess.run([str(foldseek), "convert2fasta", str(db), str(aa_fa)], check=True)
+
+    ss = Path(str(db) + "_ss")
+    subprocess.run(
+        [str(foldseek), "lndb", str(db) + "_h", str(db) + "_ss_h"],
+        check=True,
+    )
+    di_fa = work_dir / "3di_raw.fasta"
+    subprocess.run([str(foldseek), "convert2fasta", str(ss), str(di_fa)], check=True)
+
+    known = set(requested)
+    aa_seqs = {
+        did: seq.upper() for did, seq in read_3di_sequences(aa_fa, known).items()
+    }
+    di_seqs = {
+        did: seq.lower() for did, seq in read_3di_sequences(di_fa, known).items()
+    }
+    return aa_seqs, di_seqs
+
+
 def extract_3di_from_pdbs(
     *,
     foldseek: Path,
@@ -98,39 +219,14 @@ def extract_3di_from_pdbs(
     threads: int,
 ) -> dict[str, str]:
     """Run Foldseek ``createdb`` / ``convert2fasta`` for missing 3Di strings."""
-    if not domain_ids:
-        return {}
-    work_dir.mkdir(parents=True, exist_ok=True)
-    link_dir = work_dir / "pdb_links"
-    link_dir.mkdir(exist_ok=True)
-    absent: list[str] = []
-    for did in domain_ids:
-        link = link_dir / f"{did}.pdb"
-        if link.exists() or link.is_symlink():
-            continue
-        src = pdb_dir / f"{did}.pdb"
-        if not src.is_file():
-            absent.append(did)
-            continue
-        link.symlink_to(src.resolve())
-    if absent:
-        logger.warning("Missing PDBs for %d domains: %s", len(absent), absent[:5])
-
-    db = work_dir / "fsdb"
-    subprocess.run(
-        [str(foldseek), "createdb", str(link_dir), str(db), "--threads", str(threads)],
-        check=True,
+    _, di_seqs = extract_aa_and_3di_from_pdbs(
+        foldseek=foldseek,
+        pdb_dir=pdb_dir,
+        domain_ids=domain_ids,
+        work_dir=work_dir,
+        threads=threads,
     )
-    ss = Path(str(db) + "_ss")
-    subprocess.run(
-        [str(foldseek), "lndb", str(db) + "_h", str(db) + "_ss_h"],
-        check=True,
-    )
-    raw_fa = work_dir / "3di_raw.fasta"
-    subprocess.run([str(foldseek), "convert2fasta", str(ss), str(raw_fa)], check=True)
-
-    sequences = read_3di_sequences(raw_fa, set(domain_ids))
-    return {did: seq.lower() for did, seq in sequences.items()}
+    return di_seqs
 
 
 def concat_aa_di_rows(

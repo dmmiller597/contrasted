@@ -25,6 +25,7 @@ import torch
 from contrasted.concat import (
     concat_aa_di_rows,
     extract_3di_from_pdbs,
+    extract_aa_and_3di_from_pdbs,
     read_3di_sequences,
     resolve_foldseek,
 )
@@ -59,7 +60,9 @@ class Prediction:
 
     query_id: str
     predicted_annotation: str
+    nearest_domain: str | None = None
     distance: float | None = None
+    length_ratio: float | None = None
     confidence: float | None = None
     true_annotation: str | None = None
     tm_score: float | None = None
@@ -197,40 +200,53 @@ def knn_vote(
     # votes to UNKNOWN with confidence 0.0 through the general path below.
     ann_idx = np.where(distances > distance_cutoff, -1, ann_idx)
 
+    top1_ratios: list[float | None] = [None] * len(found_ids)
     if min_length_ratio:
         q_lens = np.asarray(query_lengths, dtype=np.float64)[:, None]
         assert _ref_lengths is not None
         r_lens = _ref_lengths[neighbor_rows_np.clip(min=0)]
         ratios = np.minimum(q_lens, r_lens) / np.maximum(q_lens, r_lens)
         ann_idx = np.where(ratios < min_length_ratio, -1, ann_idx)
+        top1_ratios = [round(r, 4) for r in ratios[:, 0].tolist()]
 
+    index_ids = index.ids
     if k == 1:
         return predictions + [
             Prediction(
                 query_id=did,
                 predicted_annotation=_decode(decoder, ann),
+                nearest_domain=index_ids[row]
+                if index_ids is not None and row >= 0
+                else None,
                 distance=dist,
+                length_ratio=ratio,
                 confidence=float(ann >= 0),
                 top1_db_idx=row,
             )
-            for did, ann, dist, row in zip(
+            for did, ann, dist, row, ratio in zip(
                 found_ids,
                 ann_idx[:, 0].tolist(),
                 distances[:, 0].tolist(),
                 neighbor_rows_np[:, 0].tolist(),
+                top1_ratios,
                 strict=True,
             )
         ]
 
     for j, query_id in enumerate(found_ids):
         winner, count = _vote(ann_idx[j])
+        top1_row = int(neighbor_rows_np[j, 0])
         predictions.append(
             Prediction(
                 query_id=query_id,
                 predicted_annotation=_decode(decoder, winner),
+                nearest_domain=index_ids[top1_row]
+                if index_ids is not None and top1_row >= 0
+                else None,
                 distance=float(distances[j, 0]),
+                length_ratio=top1_ratios[j],
                 confidence=count / k if count else 0.0,
-                top1_db_idx=int(neighbor_rows_np[j, 0]),
+                top1_db_idx=top1_row,
             )
         )
 
@@ -322,7 +338,9 @@ def _format_optional(value: object | None) -> str:
 def _active_columns(
     *,
     return_true_annotation: bool,
+    return_nearest_domain: bool,
     return_distance: bool,
+    return_length_ratio: bool,
     return_confidence: bool,
     include_tmalign: bool,
 ) -> list[str]:
@@ -334,8 +352,12 @@ def _active_columns(
     columns = ["query_id", "predicted_annotation"]
     if return_true_annotation:
         columns.append("true_annotation")
+    if return_nearest_domain:
+        columns.append("nearest_domain")
     if return_distance:
         columns.append("distance")
+    if return_length_ratio:
+        columns.append("length_ratio")
     if return_confidence:
         columns.append("confidence")
     if include_tmalign:
@@ -348,14 +370,18 @@ def write_predictions_tsv(
     output_path: Path,
     *,
     return_true_annotation: bool = False,
+    return_nearest_domain: bool = False,
     return_distance: bool = False,
+    return_length_ratio: bool = False,
     return_confidence: bool = False,
     include_tmalign: bool = False,
 ) -> None:
     """Atomically write predictions to a TSV at ``output_path``."""
     columns = _active_columns(
         return_true_annotation=return_true_annotation,
+        return_nearest_domain=return_nearest_domain,
         return_distance=return_distance,
+        return_length_ratio=return_length_ratio,
         return_confidence=return_confidence,
         include_tmalign=include_tmalign,
     )
@@ -558,29 +584,47 @@ class AnnotateConfig:
 
 def _encode_queries(cfg: AnnotateConfig, head: ProjectionHead) -> EmbeddingStore:
     if cfg.input is None:
-        raise ValueError("Direct annotation requires --input with FASTA sequences.")
-    sequences = read_fasta_sequences(cfg.input)
-    if head.input_dim == 2048:
-        if (cfg.di_fasta is None) == (cfg.pdb_dir is None):
+        if cfg.pdb_dir is None:
             raise ValueError(
-                "AA∥3Di annotation requires either --di-fasta or --pdb-dir."
+                "Direct annotation requires --pdb-dir or --input with FASTA sequences."
             )
+        if head.input_dim != 2048:
+            raise ValueError("Direct structure annotation requires a 2048-d head.")
         if cfg.di_fasta is not None:
-            di = read_3di_sequences(cfg.di_fasta, sequences)
-        else:
-            assert cfg.pdb_dir is not None
-            with tempfile.TemporaryDirectory(prefix="contrasted-foldseek-") as tmp:
-                di = extract_3di_from_pdbs(
-                    foldseek=resolve_foldseek(cfg.foldseek),
-                    pdb_dir=cfg.pdb_dir,
-                    domain_ids=list(sequences),
-                    work_dir=Path(tmp),
-                    threads=cfg.foldseek_threads,
-                )
+            raise ValueError(
+                "Use --input alongside --di-fasta, or pass --pdb-dir alone."
+            )
+        with tempfile.TemporaryDirectory(prefix="contrasted-foldseek-") as tmp:
+            sequences, di = extract_aa_and_3di_from_pdbs(
+                foldseek=resolve_foldseek(cfg.foldseek),
+                pdb_dir=cfg.pdb_dir,
+                domain_ids=None,
+                work_dir=Path(tmp),
+                threads=cfg.foldseek_threads,
+            )
     else:
-        if cfg.di_fasta is not None or cfg.pdb_dir is not None:
-            raise ValueError("Direct AA∥3Di annotation requires a 2048-d head.")
-        di = None
+        sequences = read_fasta_sequences(cfg.input)
+        if head.input_dim == 2048:
+            if (cfg.di_fasta is None) == (cfg.pdb_dir is None):
+                raise ValueError(
+                    "AA∥3Di annotation requires either --di-fasta or --pdb-dir."
+                )
+            if cfg.di_fasta is not None:
+                di = read_3di_sequences(cfg.di_fasta, sequences)
+            else:
+                assert cfg.pdb_dir is not None
+                with tempfile.TemporaryDirectory(prefix="contrasted-foldseek-") as tmp:
+                    di = extract_3di_from_pdbs(
+                        foldseek=resolve_foldseek(cfg.foldseek),
+                        pdb_dir=cfg.pdb_dir,
+                        domain_ids=list(sequences),
+                        work_dir=Path(tmp),
+                        threads=cfg.foldseek_threads,
+                    )
+        else:
+            if cfg.di_fasta is not None or cfg.pdb_dir is not None:
+                raise ValueError("Direct AA∥3Di annotation requires a 2048-d head.")
+            di = None
 
     with ProstT5Encoder(cfg.encode) as encoder:
         aa_vectors = encoder.encode(sequences)
@@ -618,8 +662,10 @@ def annotate(cfg: AnnotateConfig) -> list[Prediction]:
     """Annotate one FASTA or all cached rows and optionally write a TSV."""
     if cfg.batch_size <= 0:
         raise ValueError("batch_size must be positive.")
-    if cfg.input is None and cfg.embedding_dir is None:
-        raise ValueError("Provide --input for direct annotation or --embedding-dir.")
+    if cfg.input is None and cfg.embedding_dir is None and cfg.pdb_dir is None:
+        raise ValueError(
+            "Provide --pdb-dir or --input for direct annotation, or --embedding-dir."
+        )
     if not 0 <= cfg.min_length_ratio <= 1:
         raise ValueError("min_length_ratio must be between 0 and 1.")
     if cfg.embedding_dir is not None and (
@@ -727,7 +773,9 @@ def annotate(cfg: AnnotateConfig) -> list[Prediction]:
             predictions,
             cfg.output,
             return_true_annotation=cfg.labels is not None,
+            return_nearest_domain=cfg.return_distance and index.ids is not None,
             return_distance=cfg.return_distance,
+            return_length_ratio=cfg.return_distance and bool(cfg.min_length_ratio),
             return_confidence=cfg.return_confidence,
             include_tmalign=cfg.tm_align,
         )

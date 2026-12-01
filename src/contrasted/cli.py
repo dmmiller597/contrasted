@@ -17,9 +17,13 @@ def _add_encoder_options(parser: argparse.ArgumentParser) -> None:
 
 
 def _add_structure_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--di-fasta", type=Path)
-    parser.add_argument("--pdb-dir", type=Path)
-    parser.add_argument("--foldseek", type=Path)
+    parser.add_argument("--di-fasta", type=Path, help="Precomputed 3Di FASTA.")
+    parser.add_argument(
+        "--pdb-dir",
+        type=Path,
+        help="Domain structure file or directory (.pdb, .cif, .pdb.gz, .cif.gz).",
+    )
+    parser.add_argument("--foldseek", type=Path, help="Path to the foldseek binary.")
     parser.add_argument("--foldseek-threads", type=int, default=16)
 
 

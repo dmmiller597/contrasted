@@ -26,7 +26,7 @@ Before the Zenodo record is set, provide an asset mirror with
 
 ```sh
 contrasted download && contrasted annotate \
-  --input queries.fasta --pdb-dir domains/ --output annotations.tsv
+  --pdb-dir domains/ --output annotations.tsv
 ```
 
 To regenerate the example from the manuscript inputs, run the following from

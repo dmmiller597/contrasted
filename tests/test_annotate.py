@@ -33,15 +33,81 @@ def test_cli_reports_runtime_errors_without_usage(capsys):
     with pytest.raises(SystemExit) as exit_info:
         main(["annotate", "--output", "out.tsv"])
     assert exit_info.value.code == 2
-    assert capsys.readouterr().err.startswith("contrasted: error: Provide --input")
+    assert capsys.readouterr().err.startswith("contrasted: error: Provide --pdb-dir")
 
 
 def test_run_requires_embedding_dir():
     with pytest.raises(
         ValueError,
-        match="Provide --input",
+        match="Provide --pdb-dir",
     ):
         annotate(AnnotateConfig())
+
+
+def test_annotate_structure_only_without_fasta(tmp_path, monkeypatch):
+    from contrasted.projection import ProjectionHead
+
+    pdb_dir = tmp_path / "domains"
+    pdb_dir.mkdir()
+    (pdb_dir / "d1.cif").write_text("data_d1\n")
+
+    head_path = tmp_path / "head.pt"
+    head = ProjectionHead(input_dim=2048, hidden_dim=8, output_dim=4)
+    head.save(head_path)
+
+    ref_vec = torch.ones((1, 4), dtype=torch.float32)
+    index_path = tmp_path / "index.pt"
+    VectorIndex(ref_vec, ids=["1abcA00"], labels=["1.10.10.10"], lengths=[10]).save(
+        index_path
+    )
+
+    monkeypatch.setattr(
+        "contrasted.annotate.resolve_foldseek", lambda _: tmp_path / "fs"
+    )
+    monkeypatch.setattr(
+        "contrasted.annotate.extract_aa_and_3di_from_pdbs",
+        lambda **_: ({"d1": "ACDEFGHIKL"}, {"d1": "dddddddddd"}),
+    )
+
+    class _FakeEncoder:
+        def __init__(self, _cfg=None):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
+
+        def encode(self, seqs, *, modality="aa"):
+            val = 1.0 if modality == "aa" else 0.5
+            return {k: torch.full((1024,), val).numpy() for k in seqs}
+
+    monkeypatch.setattr("contrasted.annotate.ProstT5Encoder", _FakeEncoder)
+
+    out_tsv = tmp_path / "annotations.tsv"
+    preds = annotate(
+        AnnotateConfig(
+            pdb_dir=pdb_dir,
+            head=head_path,
+            index=index_path,
+            output=out_tsv,
+            distance_cutoff=2.0,
+            device="cpu",
+        )
+    )
+    assert len(preds) == 1
+    assert preds[0].query_id == "d1"
+    assert preds[0].nearest_domain == "1abcA00"
+    assert preds[0].length_ratio == 1.0
+    header = out_tsv.read_text().splitlines()[0].split("\t")
+    assert header == [
+        "query_id",
+        "predicted_annotation",
+        "nearest_domain",
+        "distance",
+        "length_ratio",
+    ]
 
 
 def test_knn_vote_majority_with_labels():
