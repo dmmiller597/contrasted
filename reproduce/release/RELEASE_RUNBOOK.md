@@ -3,7 +3,7 @@
 Use the [reproduction guide](../REPRODUCIBILITY.md) to redraw the figures and tables. For a release, assemble the input data, checkpoints and generated Source Data on the same checkout.
 
 1. Place the model files in `checkpoints/`, the CATH benchmark split in `data/`, and the manuscript intermediates in `outputs/`. The archived TED Gold training ID list belongs at `data/ted_s40_train_ids.txt.gz`.
-2. Run the six main figure drivers, Supplementary Figure 5 and `reproduce.tables.supplementary_discovery_tables` to generate the Source Data inputs.
+2. Run the six main figure drivers (`reproduce.figures.figure_1_overview` through `figure_6_novel_superfamilies`) to generate the main Source Data inputs.
 3. Stage and verify the bundle from the repository root.
 
 ```sh
