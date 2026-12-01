@@ -1,8 +1,0 @@
-{
-  "split": "S20",
-  "n_test": 1028,
-  "n_reachable": 959,
-  "frac_reachable": 0.9328793774319066,
-  "gallery_superfamilies": 4664,
-  "train_superfamilies": 5659
-}

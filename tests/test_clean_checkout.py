@@ -77,16 +77,16 @@ from pathlib import Path
 
 from browser import serve
 from contrasted import search
-from reproduce.baselines.classification_accuracy import (
-    compute_accuracy_coverage,
-    compute_classification_structure_pdbs,
-)
+from reproduce.baselines.runtime import benchmark_release
 from reproduce.figures import figure_1_overview
 from reproduce.tables import manuscript_macros
+from reproduce.validation.conformal import calibrate_thresholds
 
 assert Path(search.__file__).is_relative_to(Path.cwd())
 assert figure_1_overview.STEM == "figure_1_overview_panels_cde"
 assert len(manuscript_macros.FILES) == 8
+assert callable(benchmark_release.verify)
+assert callable(calibrate_thresholds.main)
 assert serve.NAMES.is_file()
 assert (serve.STATIC / "index.html").is_file()
 """,
